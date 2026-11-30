@@ -24,7 +24,7 @@ namespace AudiofilePlayer.Wpf;
 internal partial class MainWindow : Window, IDialogService
 {
     // Public GitHub repo whose releases BuildRelease.ps1 uploads to
-    private const string RepoUrl = "https://github.com/kreaton/AudiofilePlayer";
+    internal const string RepoUrl = "https://github.com/kreaton/AudiofilePlayer";
 
     private readonly UpdateManager _updateManager = new(new GithubSource(RepoUrl, accessToken: null, prerelease: false));
     private readonly PlayerViewModel _vm;

@@ -26,9 +26,14 @@ internal static class Program
         if (instance == null && startPath != null && SingleInstance.TryHandOver(startPath))
             return;
 
+        // Check GitHub for a newer version in the background; it installs after the app closes.
+        BackgroundUpdate.Start(MainWindow.RepoUrl);
+
         var app = new App { StartPath = startPath, Instance = instance };
         app.InitializeComponent();
         app.Run();
+
+        BackgroundUpdate.ApplyOnExit();
     }
 
     private static string? TryGetFullPath(string arg)
