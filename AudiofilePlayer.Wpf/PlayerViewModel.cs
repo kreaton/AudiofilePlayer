@@ -9,6 +9,9 @@ using AudiofilePlayer.Core;
 
 namespace AudiofilePlayer.Wpf;
 
+/// <summary>A row in the favorites card; <paramref name="IsAvailable"/> is false when the folder is gone or its drive is not connected.</summary>
+internal sealed record FavoriteFolder(string Path, string Name, bool IsAvailable);
+
 /// <summary>Adapts <see cref="MusicPlayer"/> for data binding. No controls are touched here.</summary>
 internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 {
@@ -50,6 +53,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         NextCommand = new RelayCommand(_player.Next, () => HasTracks);
         DeleteTrackCommand = new RelayCommand(async () => await DeleteTrackAsync(), () => CanDeleteTrack);
         DeleteFolderCommand = new RelayCommand(async () => await DeleteFolderAsync(), () => CanDeleteFolder);
+        ToggleFavoriteCommand = new RelayCommand(ToggleFavorite, () => HasFolder);
 
         _player.StateChanged += (_, _) => RefreshState();
         _player.TrackChanged += (_, _) =>
@@ -106,6 +110,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     public ICommand NextCommand { get; }
     public ICommand DeleteTrackCommand { get; }
     public ICommand DeleteFolderCommand { get; }
+    public ICommand ToggleFavoriteCommand { get; }
 
     // ------------------------------------------------------------------ track display
 
@@ -371,6 +376,80 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
     public void PlayTrack(string path) => _player.PlayTrack(path);
 
+    // ------------------------------------------------------------------ favorite folders
+
+    private bool _isFavorite, _hasFolder;
+
+    /// <summary>The opened folder is one of the favorites.</summary>
+    public bool IsFavorite { get => _isFavorite; private set => Set(ref _isFavorite, value); }
+
+    /// <summary>A folder is open, so it can be starred.</summary>
+    public bool HasFolder { get => _hasFolder; private set => Set(ref _hasFolder, value); }
+
+    private static string NormalizeFolder(string path)
+    {
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch { return path; }
+    }
+
+    private int FavoriteIndex(string path)
+    {
+        string folder = NormalizeFolder(path);
+        return _settings.FavoriteFolders.FindIndex(f => string.Equals(NormalizeFolder(f), folder, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void RefreshFavorite()
+    {
+        string? folder = _player.LibraryFolder;
+        HasFolder = folder != null;
+        IsFavorite = folder != null && FavoriteIndex(folder) >= 0;
+    }
+
+    /// <summary>Stars the opened folder, or un-stars it if it already is a favorite.</summary>
+    private void ToggleFavorite()
+    {
+        string? folder = _player.LibraryFolder;
+        if (folder == null) return;
+
+        int index = FavoriteIndex(folder);
+        if (index >= 0) _settings.FavoriteFolders.RemoveAt(index);
+        else _settings.FavoriteFolders.Add(NormalizeFolder(folder));
+        _settings.Save();
+        RefreshFavorite();
+    }
+
+    /// <summary>The favorites, sorted by name, each marked with whether it can be opened right now.</summary>
+    public IReadOnlyList<FavoriteFolder> GetFavorites() =>
+        _settings.FavoriteFolders
+            .Select(f => new FavoriteFolder(f, FolderName(f), Directory.Exists(f)))
+            .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(f => f.Path, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+    private static string FolderName(string path)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(path);
+        string name = Path.GetFileName(trimmed);
+        return string.IsNullOrEmpty(name) ? path : name;     // a drive root such as D:\
+    }
+
+    public void RemoveFavorite(string path)
+    {
+        int index = FavoriteIndex(path);
+        if (index < 0) return;
+        _settings.FavoriteFolders.RemoveAt(index);
+        _settings.Save();
+        RefreshFavorite();
+    }
+
+    /// <summary>Opens a favorite and plays it from the start, like choosing it with "Open folder".</summary>
+    public async Task OpenFavoriteAsync(string path)
+    {
+        if (IsBusy || !Directory.Exists(path)) return;
+        _openRequested = true;
+        await LoadFolderAsync(path, play: true);
+    }
+
     // ------------------------------------------------------------------ actions
 
     public async Task InitializeAsync()
@@ -437,6 +516,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         }
 
         FolderText = _player.LibraryFolder ?? dir;
+        RefreshFavorite();
         if (_player.TrackCount == 0)
             _dialogs.ShowMessage("Audiofile Player", "No music files were found in that folder or its subfolders.", isError: false);
     }

@@ -402,6 +402,131 @@ internal partial class MainWindow : Window, IDialogService
         e.Handled = true;
     }
 
+    // ------------------------------------------------------------------ favorites card
+
+    private void FavoritesButton_Click(object sender, RoutedEventArgs e) => OpenFavorites();
+
+    private void OpenFavorites()
+    {
+        LoadFavorites(selectPath: _vm.IsFavorite ? _vm.FolderText : null);
+        MainLayer.IsEnabled = false;
+        FavoritesOverlay.Visibility = Visibility.Visible;
+        FadeIn(FavoritesOverlay, 1.0, 160);
+        Dispatcher.BeginInvoke(new Action(FocusFavoriteRow), DispatcherPriority.Input);
+    }
+
+    private void CloseFavorites()
+    {
+        FavoritesOverlay.Visibility = Visibility.Collapsed;
+        MainLayer.IsEnabled = true;
+        Focus();
+    }
+
+    /// <summary>Fills the list and selects <paramref name="selectPath"/>, or else the first folder that can be opened.</summary>
+    private void LoadFavorites(string? selectPath)
+    {
+        var favorites = _vm.GetFavorites();
+        FavoritesList.ItemsSource = favorites;
+        FavoritesList.SelectedItem =
+            favorites.FirstOrDefault(f => string.Equals(f.Path, selectPath, StringComparison.OrdinalIgnoreCase))
+            ?? favorites.FirstOrDefault(f => f.IsAvailable)
+            ?? favorites.FirstOrDefault();
+        if (FavoritesList.SelectedItem != null) FavoritesList.ScrollIntoView(FavoritesList.SelectedItem);
+
+        int missing = favorites.Count(f => !f.IsAvailable);
+        FavoritesHint.Text = favorites.Count == 0
+            ? "No favorites yet. Open a folder and click the star before its name to add it here."
+            : (favorites.Count == 1 ? "1 folder" : $"{favorites.Count} folders")
+              + (missing > 0 ? $" ({missing} not available right now, shown dimmed)" : "");
+        UpdateFavoritesOpenButton();
+    }
+
+    private void FocusFavoriteRow()
+    {
+        if (FavoritesList.SelectedItem != null
+            && FavoritesList.ItemContainerGenerator.ContainerFromItem(FavoritesList.SelectedItem) is ListBoxItem row)
+            row.Focus();
+        else
+            FavoritesList.Focus();
+    }
+
+    private void UpdateFavoritesOpenButton() =>
+        FavoritesOpenButton.IsEnabled = FavoritesList.SelectedItem is FavoriteFolder { IsAvailable: true } && !_vm.IsBusy;
+
+    private async void OpenFavoriteSelection()
+    {
+        // Check again: a drive can have been unplugged while the card was open.
+        if (FavoritesList.SelectedItem is not FavoriteFolder favorite || _vm.IsBusy) return;
+        if (!Directory.Exists(favorite.Path))
+        {
+            LoadFavorites(favorite.Path);
+            return;
+        }
+        CloseFavorites();
+        await _vm.OpenFavoriteAsync(favorite.Path);
+    }
+
+    private void RemoveFavorite(FavoriteFolder favorite)
+    {
+        int index = FavoritesList.Items.IndexOf(favorite);
+        _vm.RemoveFavorite(favorite.Path);
+        LoadFavorites(selectPath: null);
+        if (FavoritesList.Items.Count > 0)
+            FavoritesList.SelectedIndex = Math.Clamp(index, 0, FavoritesList.Items.Count - 1);
+        UpdateFavoritesOpenButton();
+        Dispatcher.BeginInvoke(new Action(FocusFavoriteRow), DispatcherPriority.Input);
+    }
+
+    private void FavoriteRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is FavoriteFolder favorite) RemoveFavorite(favorite);
+    }
+
+    private void FavoritesList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateFavoritesOpenButton();
+
+    private void FavoritesOpen_Click(object sender, RoutedEventArgs e) => OpenFavoriteSelection();
+
+    private void FavoritesClose_Click(object sender, RoutedEventArgs e) => CloseFavorites();
+
+    private void FavoritesOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CloseFavorites();
+
+    // Double-clicking a row opens it; the remove button, scrollbar and empty space must not.
+    private void FavoritesList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source
+            && ItemsControl.ContainerFromElement(FavoritesList, source) is ListBoxItem
+            && FindAncestor<Button>(source) == null)
+            OpenFavoriteSelection();
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
+    {
+        while (element is not null and not T)
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        return element as T;
+    }
+
+    private void HandleFavoritesKey(KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                CloseFavorites();
+                break;
+            case Key.Enter when FavoritesList.IsKeyboardFocusWithin || Keyboard.FocusedElement == FavoritesList:
+                OpenFavoriteSelection();
+                break;
+            case Key.Delete when FavoritesList.SelectedItem is FavoriteFolder favorite:
+                RemoveFavorite(favorite);
+                break;
+            default:
+                return;     // arrows, Tab and Enter on a focused button work as usual
+        }
+        e.Handled = true;
+    }
+
     // ------------------------------------------------------------------ drag and drop, "Open with"
 
     private const string TrackGlyph = "", FolderGlyph = "";
@@ -491,6 +616,7 @@ internal partial class MainWindow : Window, IDialogService
         if (AboutOverlay.Visibility == Visibility.Visible) CloseAbout();
         if (ShortcutsOverlay.Visibility == Visibility.Visible) CloseShortcuts();
         if (SearchOverlay.Visibility == Visibility.Visible) CloseSearch();
+        if (FavoritesOverlay.Visibility == Visibility.Visible) CloseFavorites();
         await _vm.OpenPathAsync(path);
     }
 
@@ -511,6 +637,10 @@ internal partial class MainWindow : Window, IDialogService
         else if (SearchOverlay.Visibility == Visibility.Visible)
         {
             HandleSearchKey(e);
+        }
+        else if (FavoritesOverlay.Visibility == Visibility.Visible)
+        {
+            HandleFavoritesKey(e);
         }
         else
         {
@@ -559,6 +689,9 @@ internal partial class MainWindow : Window, IDialogService
                 break;
             case (Key.F, ModifierKeys.Control) when !e.IsRepeat:
                 OpenSearch();
+                break;
+            case (Key.D, ModifierKeys.Control) when !e.IsRepeat:
+                OpenFavorites();
                 break;
             case (Key.F1, ModifierKeys.None) when !e.IsRepeat:
                 OpenShortcuts();

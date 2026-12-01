@@ -36,12 +36,13 @@ The app checks for a newer version each time it starts, downloads it in the back
 - **Shuffle:** every track plays once in random order before any track repeats.
 - **Crossfade:** blends the end of one track into the start of the next, over 1 to 18 seconds.
 - **Search:** type part of an artist, album or song title to find a track and play it.
+- **Favorite folders:** click the star before the folder name to add the folder to your favorites. It turns into a filled yellow star whenever you're playing a favorite; click it again to remove the folder. **Favorites** opens the list so you can jump straight to one.
 - **Track details:** shows the title, artist, album and cover art, and the window takes its accent color from the cover.
 - **Clean-up while you listen:** delete the current track, or the whole folder it's in (usually an album). Both ask first and send the files to the Recycle Bin. You can't delete the folder for tracks that sit directly in the folder you opened. To delete tracks without being asked, turn on the trash-can toggle at the bottom right; deleting a folder always asks.
 - **Taskbar controls:** hover over the taskbar icon for delete, previous, play/pause and next buttons.
 - **Windows media controls:** the player shows up in the Windows media overlay, Quick Settings and the lock screen, with the track, cover art and a progress bar. The keyboard's media keys work even when the player is in the background.
 - **Now-playing notification:** turn on the bell at the bottom right to get a silent notification when a new track starts while the player is in the background.
-- **Remembers your settings:** your last folder, volume, shuffle, crossfade and the toggles are still there next time.
+- **Remembers your settings:** your last folder, favorites, volume, shuffle, crossfade and the toggles are still there next time.
 
 ![Audiofile Player playing a track, with cover art, file details and tag information](promo-video/public/app/main-neon.png)
 
@@ -56,6 +57,7 @@ The app checks for a newer version each time it starts, downloads it in the back
 | Up / Down | Volume up / down 5% |
 | S | Shuffle on / off |
 | Ctrl+F | Search |
+| Ctrl+D | Favorite folders |
 | F1 | This list of shortcuts, inside the app |
 | Media keys (⏯ ⏮ ⏭ on the keyboard) | Play/pause, previous and next, even when the player is in the background. Only if your keyboard has them; on some keyboards they need Fn. |
 | Win+A | No media keys? Windows Quick Settings shows the player's play/pause, previous and next, from any app |
@@ -68,6 +70,12 @@ Type to narrow the list. Up and Down select a track, Enter plays it and Esc clos
 
 Words can be in any order and accents are ignored, so `tears bonnie` finds "Save Up All Your Tears" by Bonnie Tyler.
 
+## Favorite folders
+
+Click **Favorites** (or press Ctrl+D) to see your favorite folders, sorted by name. Double-click a folder, or select it and press Enter, to play it from the start.
+
+A folder that's gone, or whose drive isn't connected right now, is dimmed and can't be opened. It stays in the list so it works again once the drive is back. The ✕ button on each row (or Del) removes a folder from the list; the folder itself isn't touched.
+
 ---
 
 ## For developers
@@ -78,7 +86,7 @@ Words can be in any order and accents are ignored, so `tears bonnie` finds "Save
 | `AudiofilePlayer.Wpf` | WPF front end with the Fluent theme (`AudiofilePlayer.exe`). |
 | `promo-video` | Promo videos made with Remotion. See its [README](promo-video/README.md). |
 
-The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\Mp3Player\settings.json`.
+The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
 
 ### Build and run
 
