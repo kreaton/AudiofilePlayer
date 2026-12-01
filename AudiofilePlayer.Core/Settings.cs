@@ -20,6 +20,9 @@ public sealed class Settings
     /// <summary>Delete the current track right away, without asking first (folders are always confirmed).</summary>
     public bool DeleteTrackWithoutConfirmation { get; set; }
 
+    /// <summary>Folders starred as favorites, in the order they were added.</summary>
+    public List<string> FavoriteFolders { get; set; } = [];
+
     private static string FilePathIn(string appFolder) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appFolder, "settings.json");
 
@@ -38,6 +41,7 @@ public sealed class Settings
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
                 s.Volume = Math.Clamp(s.Volume, 0, 100);
                 s.CrossfadeSeconds = Math.Clamp(s.CrossfadeSeconds, 1, 18);
+                s.FavoriteFolders ??= [];
                 return s;
             }
         }

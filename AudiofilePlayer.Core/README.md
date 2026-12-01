@@ -201,7 +201,11 @@ One search result. Tags that are missing, or haven't been read yet, are empty st
 | `int Volume` | 0–100, default 80. |
 | `bool Shuffle` | Default `false`. |
 | `bool Crossfade` | Whether crossfading is on, default `false`. |
-| `int CrossfadeSeconds` | Crossfade length used when it's on: 1–18, default 4. || `static Settings Load()` | Loads the file, clamping values to their valid ranges. Returns defaults if the file is missing or corrupt. Never throws. |
+| `int CrossfadeSeconds` | Crossfade length used when it's on: 1–18, default 4. |
+| `bool TrackNotifications` | Show a notification when a new track starts while the player is in the background, default `false`. |
+| `bool DeleteTrackWithoutConfirmation` | Delete the current track without asking first, default `false`. Deleting a folder always asks. |
+| `List<string> FavoriteFolders` | Folders starred as favorites, as full paths without a trailing separator, in the order they were added. Never `null` after `Load`. A folder that no longer exists stays in the list until it's removed. |
+| `static Settings Load()` | Loads the file, clamping values to their valid ranges. Returns defaults if the file is missing or corrupt. Never throws. |
 | `void Save()` | Writes the file, creating the folder if needed. Errors are ignored. |
 
 Typical use:
@@ -210,7 +214,8 @@ Typical use:
 var settings = Settings.Load();
 player.Volume = settings.Volume;
 player.Shuffle = settings.Shuffle;
-player.CrossfadeSeconds = settings.Crossfade ? settings.CrossfadeSeconds : 0;if (settings.Folder is { } f && Directory.Exists(f)) await player.LoadFolderAsync(f, play: false);
+player.CrossfadeSeconds = settings.Crossfade ? settings.CrossfadeSeconds : 0;
+if (settings.Folder is { } f && Directory.Exists(f)) await player.LoadFolderAsync(f, play: false);
 
 // on exit
 settings.Volume = player.Volume;

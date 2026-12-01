@@ -173,6 +173,31 @@
             <Setter Property="Height" Value="70"/>
         </Style>
 
+        <!-- ============================ favorite star (before the folder name): outline = not a favorite, filled yellow = favorite ============================ -->
+        <Style x:Key="FavoriteToggle" TargetType="Button" BasedOn="{StaticResource CircleButton}">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Content" Value="&#xE734;"/>
+            <Setter Property="ToolTip" Value="Add this folder to your favorites"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                    <Setter Property="Content" Value="&#xE735;"/>
+                    <Setter Property="Foreground" Value="#FFF5C518"/>
+                    <Setter Property="ToolTip" Value="You are playing a favorite folder. Click to remove it from your favorites."/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- small round remove button on each favorites row -->
+        <Style x:Key="RowIconButton" TargetType="Button" BasedOn="{StaticResource CircleButton}">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+        </Style>
+
         <!-- ============================ toggle chips (shuffle / crossfade) ============================ -->
         <Style x:Key="ChipToggle" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
@@ -371,15 +396,31 @@
                             <TextBlock Text="Search"/>
                         </StackPanel>
                     </Button>
+                    <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Click="FavoritesButton_Click"
+                            ToolTip="Open one of your favorite folders (Ctrl+D)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE728;" FontSize="15" Margin="0,1,9,0"/>
+                            <TextBlock Text="Favorites"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="18,0">
-                    <TextBlock Text="{Binding FolderText}" Foreground="{StaticResource TextSecondary}" FontSize="13"
-                               TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderText}"/>
-                    <ProgressBar IsIndeterminate="True" Height="3" Margin="0,6,0,0" Background="Transparent"
-                                 Foreground="{DynamicResource AccentBrush}"
-                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
-                </StackPanel>
+                <Grid Grid.Column="1" VerticalAlignment="Center" Margin="12,0,18,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <!-- outline star = add the opened folder to the favorites; filled yellow star = it is a favorite (click to remove) -->
+                    <Button Grid.Column="0" Style="{StaticResource FavoriteToggle}" Command="{Binding ToggleFavoriteCommand}"
+                            Visibility="{Binding HasFolder, Converter={StaticResource BoolToVis}}"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0">
+                        <TextBlock Text="{Binding FolderText}" Foreground="{StaticResource TextSecondary}" FontSize="13"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderText}"/>
+                        <ProgressBar IsIndeterminate="True" Height="3" Margin="0,6,0,0" Background="Transparent"
+                                     Foreground="{DynamicResource AccentBrush}"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </Grid>
 
                 <Button Grid.Column="2" Style="{StaticResource DangerPill}" Command="{Binding DeleteTrackCommand}"
                         Margin="0,0,10,0"
@@ -682,6 +723,77 @@
             </Border>
         </Grid>
 
+        <!-- ============================ favorites card (overlay; click outside or Esc closes it) ============================ -->
+        <Grid x:Name="FavoritesOverlay" Background="#B2000000" Visibility="Collapsed"
+              MouseLeftButtonDown="FavoritesOverlay_MouseLeftButtonDown">
+            <Border Width="640" CornerRadius="18" Background="#FF22222E" BorderBrush="#40FFFFFF" BorderThickness="1"
+                    Padding="26,24,26,22" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MouseLeftButtonDown="Card_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="50" ShadowDepth="14" Direction="270" Opacity="0.7"/>
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="Favorite folders" FontSize="21" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="FavoritesHint" Margin="2,8,0,8" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextTertiary}"/>
+                    <ListBox x:Name="FavoritesList" Height="340" Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             HorizontalContentAlignment="Stretch"
+                             MouseDoubleClick="FavoritesList_MouseDoubleClick"
+                             SelectionChanged="FavoritesList_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="2,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <!-- dimmed when the folder is gone or its drive is not connected -->
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                                    <Setter Property="ToolTip" Value="Not available: the folder is gone or its drive is not connected"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+                                    <StackPanel Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,10,0" VerticalAlignment="Center">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.38"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{StaticResource TextPrimary}"/>
+                                        <TextBlock Text="{Binding Path}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{StaticResource TextSecondary}"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Style="{StaticResource RowIconButton}" Content="&#xE711;"
+                                            VerticalAlignment="Center" Click="FavoriteRemove_Click"
+                                            ToolTip="Remove from favorites (the folder itself is not touched)"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Grid Margin="0,14,0,0">
+                        <TextBlock Text="↑ ↓ select   •   Enter open   •   Del remove   •   Esc close" FontSize="12"
+                                   VerticalAlignment="Center" Foreground="{StaticResource TextTertiary}"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Style="{StaticResource PillButton}" Content="Close" MinWidth="96" Click="FavoritesClose_Click"/>
+                            <Button x:Name="FavoritesOpenButton" Style="{StaticResource AccentPill}" Content="Open" MinWidth="96"
+                                    Margin="10,0,0,0" Click="FavoritesOpen_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- ============================ about card (overlay; click outside or Esc closes it) ============================ -->
         <Grid x:Name="AboutOverlay" Background="#B2000000" Visibility="Collapsed"
               MouseLeftButtonDown="AboutOverlay_MouseLeftButtonDown">
@@ -776,6 +888,10 @@
                     <DockPanel Margin="0,0,0,10">
                         <StackPanel Orientation="Horizontal" Width="150" DockPanel.Dock="Left" VerticalAlignment="Center"><ContentControl Style="{StaticResource KeyCap}" Content="Ctrl"/><ContentControl Style="{StaticResource KeyCap}" Content="F"/></StackPanel>
                         <TextBlock Text="Search" FontSize="13.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Width="150" DockPanel.Dock="Left" VerticalAlignment="Center"><ContentControl Style="{StaticResource KeyCap}" Content="Ctrl"/><ContentControl Style="{StaticResource KeyCap}" Content="D"/></StackPanel>
+                        <TextBlock Text="Favorite folders" FontSize="13.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </DockPanel>
                     <DockPanel Margin="0,0,0,10">
                         <StackPanel Orientation="Horizontal" Width="150" DockPanel.Dock="Left" VerticalAlignment="Center"><ContentControl Style="{StaticResource KeyCap}" Content="Media keys"/></StackPanel>
