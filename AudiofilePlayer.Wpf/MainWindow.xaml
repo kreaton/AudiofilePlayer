@@ -838,8 +838,16 @@
                     <TextBlock Margin="0,16,0,0" FontSize="13" HorizontalAlignment="Center">
                         <Hyperlink Click="AboutShortcuts_Click" Foreground="{DynamicResource AccentBrush}">Keyboard shortcuts (F1)</Hyperlink>
                     </TextBlock>
-                    <TextBlock Margin="0,12,0,0" FontSize="12" HorizontalAlignment="Center"
-                               Foreground="{StaticResource TextTertiary}" Text="© 2026 Per Hejndorf"/>
+                    <!-- Buy Me a Coffee's own button, at the height their embed code uses for the small one. -->
+                    <TextBlock Margin="0,16,0,0" HorizontalAlignment="Center">
+                        <Hyperlink NavigateUri="https://www.buymeacoffee.com/phejndorf" RequestNavigate="Link_RequestNavigate" TextDecorations="{x:Null}"
+                                   ToolTip="buymeacoffee.com/phejndorf" AutomationProperties.Name="Buy me a coffee">
+                            <Image Source="/Assets/bmc-button.png" Width="128" Height="36" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Hyperlink>
+                    </TextBlock>
+                    <TextBlock Margin="0,12,0,0" FontSize="12" HorizontalAlignment="Center">
+                        <Hyperlink NavigateUri="https://github.com/kreaton" RequestNavigate="Link_RequestNavigate" ToolTip="github.com/kreaton" Foreground="{StaticResource TextSecondary}">© 2026 Per Hejndorf</Hyperlink>
+                    </TextBlock>
                     <StackPanel Orientation="Horizontal" Margin="0,18,0,0" HorizontalAlignment="Center">
                         <Button Style="{StaticResource AccentPill}" Content="Check for updates"
                                 Margin="0,0,8,0" Click="CheckForUpdates_Click"/>
