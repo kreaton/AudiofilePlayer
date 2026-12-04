@@ -383,7 +383,7 @@
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal">
                     <Button Style="{StaticResource AccentPill}" Command="{Binding OpenFolderCommand}"
-                            ToolTip="Choose the folder to play (its subfolders are included)">
+                            ToolTip="Choose a folder to load (its subfolders are included). Press Space to start playing.">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" FontSize="15" Margin="0,1,9,0"/>
                             <TextBlock Text="Open folder"/>
@@ -402,6 +402,17 @@
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE728;" FontSize="15" Margin="0,1,9,0"/>
                             <TextBlock Text="Favorites"/>
                         </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Command="{Binding OpenPlaylistCommand}"
+                            ToolTip="Open a playlist file (.afpl, .m3u, .m3u8). Tracks that can't be found are skipped. Press Space to start playing. (Ctrl+P)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" FontSize="15" Margin="0,1,9,0"/>
+                            <TextBlock Text="Playlist"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Padding="12,9" Command="{Binding SavePlaylistCommand}"
+                            ToolTip="Save the tracks being played as a playlist file: a folder in folder order, a playlist without its deleted tracks (Ctrl+S)">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74E;" FontSize="15" Margin="0,1,0,0"/>
                     </Button>
                 </StackPanel>
 
@@ -431,7 +442,7 @@
                     </StackPanel>
                 </Button>
                 <Button Grid.Column="3" Style="{StaticResource DangerDarkPill}" Command="{Binding DeleteFolderCommand}"
-                        ToolTip="Ask for confirmation, then delete the whole folder of this track (usually an album) and play the next track. Disabled for tracks directly in the opened folder.">
+                        ToolTip="Ask for confirmation, then delete the whole folder of this track (usually an album) and play the next track. Disabled for tracks directly in the opened folder, and while a playlist file is playing.">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" FontSize="14" Margin="0,1,8,0"/>
                         <TextBlock Text="Delete folder"/>
@@ -902,6 +913,10 @@
                         <TextBlock Text="Favorite folders" FontSize="13.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </DockPanel>
                     <DockPanel Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Width="150" DockPanel.Dock="Left" VerticalAlignment="Center"><ContentControl Style="{StaticResource KeyCap}" Content="Ctrl"/><ContentControl Style="{StaticResource KeyCap}" Content="P"/><ContentControl Style="{StaticResource KeyCap}" Content="S"/></StackPanel>
+                        <TextBlock Text="Open a playlist / save the tracks as a playlist" FontSize="13.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,10">
                         <StackPanel Orientation="Horizontal" Width="150" DockPanel.Dock="Left" VerticalAlignment="Center"><ContentControl Style="{StaticResource KeyCap}" Content="Media keys"/></StackPanel>
                         <TextBlock Text="The ⏯ ⏮ ⏭ keys on your keyboard, if it has them (some need Fn): play/pause, previous and next, even when the player is in the background" FontSize="13.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </DockPanel>
@@ -935,6 +950,8 @@
                 <TextBlock x:Name="DropTitle" Margin="0,18,0,0" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="DropDetail" Margin="0,8,0,0" FontSize="14" HorizontalAlignment="Center"
                            TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextSecondary}"/>
+                <TextBlock x:Name="DropTip" Margin="0,14,0,0" FontSize="12.5" HorizontalAlignment="Center"
+                           Foreground="{StaticResource TextTertiary}" Visibility="Collapsed"/>
             </StackPanel>
         </Grid>
     </Grid>

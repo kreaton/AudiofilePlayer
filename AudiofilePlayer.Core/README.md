@@ -103,6 +103,23 @@ If there's no context (for example a console app), it falls back to a plain `Syn
 
 Unreadable or corrupt files are skipped automatically, and each skip is reported through `Notice`. If no file in the playlist can be played, the player stops.
 
+#### Playlist files
+
+The player can also play a playlist file instead of a folder, and save whatever it is playing as one. A playlist is a hand-edited subset of tracks from any number of music folders (one per party, say), kept as a text file apart from the music, which it only points at. So reading one is forgiving: missing tracks, unknown lines and duplicates are skipped, never an error. `.m3u` and `.m3u8` are the common formats every player reads. `.afpl` is Audiofile Player's own JSON format: it stores each track both relative to the playlist and as a full path, so the playlist keeps working when it's moved on its own or together with the music.
+
+| Member | Description |
+|---|---|
+| `Task<PlaylistFileContents> LoadPlaylistFileAsync(string file, bool play)` | Reads an `.afpl`, `.m3u` or `.m3u8` file on a worker thread and replaces the playlist with its tracks, in the file's order. Tracks that don't exist any more, web addresses and non-audio entries are left out; the result says how many, and a `Notice` reports them. Throws if the playlist file itself can't be read, leaving the current playlist as it was. |
+| `Task<int> AddAndPlayAsync(IEnumerable<string> paths)` | Adds music files and folders (a folder adds every track under it, sorted by folder and name) to the list being played and starts the first of them right away. New tracks go at the end of the list; in shuffle mode they play next, the first one first and the rest in random order. Tracks already in the list aren't added again. Marks an opened playlist file as modified. Returns how many tracks were added. |
+| `void SavePlaylist(string file)` | Writes the tracks being played to a playlist file, in list order: for a folder that's sorted by folder and file name, so the folder structure is kept. The extension picks the format. While a playlist file is playing, the saved file becomes the opened playlist and `IsPlaylistModified` is cleared. |
+| `string? PlaylistFilePath` | The opened playlist file, or `null` while a folder is playing. `LibraryFolder` is `null` while a playlist is playing. |
+| `bool IsPlaylistModified` | `true` after `DeleteCurrentTrack` or `AddAndPlayAsync` changed the list of an opened playlist file and it hasn't been saved since. Ask the user whether to save it before opening something else or closing. |
+| `static bool IsPlaylistFile(string path)` | `true` for `.afpl`, `.m3u` and `.m3u8`. |
+
+While a playlist file is playing, folders can't be deleted: `CanDeleteCurrentDirectory` is always `false`. Single tracks can still be deleted.
+
+`PlaylistFile.Read` and `PlaylistFile.Write` read and write the files directly, without a player.
+
 #### Searching
 
 `LoadFolderAsync` starts reading the tags of every track on a background thread. Searching works right away: until a track's tags have been read, it matches on its file name only.
@@ -125,7 +142,7 @@ These methods delete files on disk, so ask the user first. By default files go t
 | Member | Description |
 |---|---|
 | `void DeleteCurrentTrack(bool useRecycleBin = true)` | Deletes the current track's file, removes it from the playlist and plays the next track. Throws `InvalidOperationException` when there's no track. If the delete fails, the exception is rethrown and the player is left stopped with the playlist unchanged. |
-| `bool CanDeleteCurrentDirectory` | `true` when the current track's folder can be deleted. It's `false` when there's no track, or when the track sits directly in `LibraryFolder`: deleting that folder would delete the whole library. Use it to enable or disable the "delete folder" command. |
+| `bool CanDeleteCurrentDirectory` | `true` when the current track's folder can be deleted. It's `false` when there's no track, when the track sits directly in `LibraryFolder` (deleting that folder would delete the whole library), and while a playlist file is playing. Use it to enable or disable the "delete folder" command. |
 | `DirectoryDeletionPreview GetCurrentDirectoryDeletionPreview()` | Counts what `DeleteCurrentDirectory` would remove, for the confirmation dialog. |
 | `void DeleteCurrentDirectory(bool useRecycleBin = true)` | Deletes the current track's folder, including subfolders and non-audio files. It removes all of that folder's tracks from the playlist and plays the first track after it that's outside the folder. Throws `InvalidOperationException` if `CanDeleteCurrentDirectory` is `false`. |
 

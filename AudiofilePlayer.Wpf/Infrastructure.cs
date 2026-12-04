@@ -6,12 +6,18 @@ namespace AudiofilePlayer.Wpf;
 internal interface IDialogService
 {
     /// <summary>Shows an in-window confirmation card; completes with true if the user confirmed.</summary>
-    Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText);
+    Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText, string cancelText = "Cancel");
 
     void ShowMessage(string title, string message, bool isError);
 
     /// <summary>Returns the chosen folder, or null if the user cancelled.</summary>
     string? PickFolder(string? initialFolder);
+
+    /// <summary>Returns the playlist file (.afpl, .m3u, .m3u8) to open, or null if the user cancelled.</summary>
+    string? PickPlaylistToOpen(string? initialFolder);
+
+    /// <summary>Returns where to save a playlist (the chosen type's extension included), or null if the user cancelled.</summary>
+    string? PickPlaylistToSave(string? initialFolder, string suggestedName);
 }
 
 internal sealed class RelayCommand : ICommand

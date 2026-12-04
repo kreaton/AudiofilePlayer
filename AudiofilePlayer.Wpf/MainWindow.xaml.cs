@@ -150,7 +150,7 @@ internal partial class MainWindow : Window, IDialogService
 
     // ------------------------------------------------------------------ IDialogService
 
-    public Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText)
+    public Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText, string cancelText = "Cancel")
     {
         _confirmation?.TrySetResult(false);
 
@@ -159,6 +159,7 @@ internal partial class MainWindow : Window, IDialogService
         DialogDetail.Text = detail;
         DialogDetailBox.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
         ConfirmButton.Content = confirmText;
+        CancelButton.Content = cancelText;
 
         _confirmation = new TaskCompletionSource<bool>();
         MainLayer.IsEnabled = false;
@@ -192,12 +193,45 @@ internal partial class MainWindow : Window, IDialogService
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "Choose the folder to play (its subfolders are included)",
+            Title = "Choose the folder to load (its subfolders are included)",
             Multiselect = false,
         };
         if (!string.IsNullOrEmpty(initialFolder) && Directory.Exists(initialFolder))
             dialog.InitialDirectory = initialFolder;
         return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
+    }
+
+    private const string PlaylistOpenFilter =
+        "Playlists (*.afpl;*.m3u;*.m3u8)|*.afpl;*.m3u;*.m3u8|Audiofile Player playlist (*.afpl)|*.afpl|M3U playlist (*.m3u;*.m3u8)|*.m3u;*.m3u8|All files (*.*)|*.*";
+
+    public string? PickPlaylistToOpen(string? initialFolder)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Open a playlist",
+            Filter = PlaylistOpenFilter,
+            CheckFileExists = true,
+        };
+        if (!string.IsNullOrEmpty(initialFolder) && Directory.Exists(initialFolder))
+            dialog.InitialDirectory = initialFolder;
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    public string? PickPlaylistToSave(string? initialFolder, string suggestedName)
+    {
+        bool m3u = Path.GetExtension(suggestedName).ToLowerInvariant() is ".m3u" or ".m3u8";
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save the tracks as a playlist",
+            Filter = "Audiofile Player playlist (*.afpl)|*.afpl|M3U playlist, UTF-8 (*.m3u8)|*.m3u8|M3U playlist (*.m3u)|*.m3u",
+            FilterIndex = !m3u ? 1 : Path.GetExtension(suggestedName).Equals(".m3u8", StringComparison.OrdinalIgnoreCase) ? 2 : 3,
+            FileName = suggestedName,
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (!string.IsNullOrEmpty(initialFolder) && Directory.Exists(initialFolder))
+            dialog.InitialDirectory = initialFolder;
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
     // ------------------------------------------------------------------ about card
@@ -529,9 +563,12 @@ internal partial class MainWindow : Window, IDialogService
 
     // ------------------------------------------------------------------ drag and drop, "Open with"
 
+    private const string PlaylistGlyph = "";     // bulleted list
     private const string TrackGlyph = "", FolderGlyph = "";
 
     private string? _dragPath;      // what the current drag would open, or null if it can't be dropped here
+    private IReadOnlyList<string> _dragAddable = [];   // what Shift+drop would add: the dragged folders and music files
+    private bool? _dragShift;       // Shift state the hint was last drawn for
     private bool _dragInside;
 
     /// <summary>The path a drag carries: the first playable audio file if there is one, otherwise the first existing file or folder.</summary>
@@ -542,6 +579,14 @@ internal partial class MainWindow : Window, IDialogService
                ?? paths.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
     }
 
+    /// <summary>The dragged folders and music files, in the order dragged; Shift+drop adds these to the list.</summary>
+    private static IReadOnlyList<string> GetAddablePaths(DragEventArgs e) =>
+        e.Data.GetData(DataFormats.FileDrop) is string[] paths
+            ? paths.Where(p => Directory.Exists(p) || (MusicPlayer.IsSupportedFile(p) && File.Exists(p))).ToList()
+            : [];
+
+    private static bool IsShiftDown(DragEventArgs e) => (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
+
     /// <summary>Not while a card is open (the main layer is disabled then) or a folder is still loading.</summary>
     private bool CanAcceptDrop => MainLayer.IsEnabled && !_vm.IsBusy;
 
@@ -549,13 +594,25 @@ internal partial class MainWindow : Window, IDialogService
     {
         _dragInside = true;
         _dragPath = CanAcceptDrop ? GetDroppedPath(e) : null;
-        ShowDropHint(_dragPath);
+        _dragAddable = CanAcceptDrop ? GetAddablePaths(e) : [];
+        _dragShift = null;
         OnPreviewDragOver(sender, e);
     }
 
     private void OnPreviewDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = _dragPath != null ? DragDropEffects.Copy : DragDropEffects.None;
+        // Shift can be pressed or released during the drag: redraw the hint when it changes.
+        bool shift = IsShiftDown(e);
+        if (_dragShift != shift)
+        {
+            _dragShift = shift;
+            if (shift && _dragAddable.Count > 0) ShowAddHint(_dragAddable);
+            else ShowDropHint(_dragPath);
+        }
+
+        // Always Copy, never Move: Explorer treats Shift as "move", and must not delete what was dragged.
+        bool accepted = shift && _dragAddable.Count > 0 || !shift && _dragPath != null;
+        e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -573,7 +630,17 @@ internal partial class MainWindow : Window, IDialogService
         HideDropHint();
         e.Handled = true;
 
-        string? path = CanAcceptDrop ? GetDroppedPath(e) : null;
+        if (!CanAcceptDrop) return;
+        if (IsShiftDown(e))
+        {
+            IReadOnlyList<string> paths = GetAddablePaths(e);
+            if (paths.Count == 0) return;
+            Activate();
+            await _vm.AddAndPlayAsync(paths);
+            return;
+        }
+
+        string? path = GetDroppedPath(e);
         if (path == null) return;
         Activate();
         await _vm.OpenPathAsync(path);
@@ -589,13 +656,36 @@ internal partial class MainWindow : Window, IDialogService
 
         bool folder = Directory.Exists(path);
         bool playable = !folder && MusicPlayer.IsSupportedFile(path);
+        bool playlist = !folder && MusicPlayer.IsPlaylistFile(path);
         string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        DropGlyph.Text = playable ? TrackGlyph : FolderGlyph;
-        DropTitle.Text = folder ? "Play this folder" : playable ? "Play this track" : "Open the folder it's in";
+        DropGlyph.Text = playable ? TrackGlyph : playlist ? PlaylistGlyph : FolderGlyph;
+        DropTitle.Text = folder ? "Open this folder" : playable ? "Play this track" : playlist ? "Open this playlist" : "Open the folder it's in";
         DropDetail.Text = folder ? path
+            : playlist ? name + " - tracks that can't be found are skipped"
             : playable ? name + " - its folder becomes the playlist"
             : name + " is not a file the player can play, so nothing starts playing";
+        DropTip.Text = _dragAddable.Count > 0 && _vm.HasTracks ? "Hold Shift to add it to the current list and play it" : "";
+        DropTip.Visibility = DropTip.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RevealDropOverlay();
+    }
 
+    private void ShowAddHint(IReadOnlyList<string> paths)
+    {
+        bool folders = paths.Any(Directory.Exists);
+        string first = Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0]));
+        DropGlyph.Text = "";     // plus
+        DropTitle.Text = paths.Count > 1 ? "Add these and play them"
+            : folders ? "Add this folder and play it"
+            : "Add this track and play it";
+        DropDetail.Text = (paths.Count > 1 ? $"{first} and {paths.Count - 1} more" : first)
+            + (_vm.HasTracks ? " - added to the current list, starting now" : " - starting now");
+        DropTip.Text = _vm.IsPlaylist ? "The playlist file changes only if you save it" : "";
+        DropTip.Visibility = DropTip.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RevealDropOverlay();
+    }
+
+    private void RevealDropOverlay()
+    {
         if (DropOverlay.Visibility != Visibility.Visible)
         {
             DropOverlay.Visibility = Visibility.Visible;
@@ -613,11 +703,16 @@ internal partial class MainWindow : Window, IDialogService
     {
         BringToFront();
         if (_confirmation != null) CloseConfirmation(false);
+        CloseCards();
+        await _vm.OpenPathAsync(path);
+    }
+
+    private void CloseCards()
+    {
         if (AboutOverlay.Visibility == Visibility.Visible) CloseAbout();
         if (ShortcutsOverlay.Visibility == Visibility.Visible) CloseShortcuts();
         if (SearchOverlay.Visibility == Visibility.Visible) CloseSearch();
         if (FavoritesOverlay.Visibility == Visibility.Visible) CloseFavorites();
-        await _vm.OpenPathAsync(path);
     }
 
     // ------------------------------------------------------------------ window events
@@ -693,6 +788,12 @@ internal partial class MainWindow : Window, IDialogService
             case (Key.D, ModifierKeys.Control) when !e.IsRepeat:
                 OpenFavorites();
                 break;
+            case (Key.P, ModifierKeys.Control) when !e.IsRepeat:
+                Run(_vm.OpenPlaylistCommand);
+                break;
+            case (Key.S, ModifierKeys.Control) when !e.IsRepeat:
+                Run(_vm.SavePlaylistCommand);
+                break;
             case (Key.F1, ModifierKeys.None) when !e.IsRepeat:
                 OpenShortcuts();
                 break;
@@ -707,8 +808,23 @@ internal partial class MainWindow : Window, IDialogService
         }
     }
 
-    private void OnClosing(object? sender, CancelEventArgs e)
+    private bool _playlistSaveOffered;
+
+    private async void OnClosing(object? sender, CancelEventArgs e)
     {
+        // Deleted tracks from a playlist file: ask once whether to save it, then close for real.
+        if (_vm.IsPlaylistModified && !_playlistSaveOffered)
+        {
+            e.Cancel = true;
+            _playlistSaveOffered = true;
+            if (_confirmation != null) CloseConfirmation(false);
+            CloseCards();
+            BringToFront();
+            await _vm.OfferToSavePlaylistAsync();
+            await Dispatcher.BeginInvoke(Close, DispatcherPriority.Background);   // not from inside Closing
+            return;
+        }
+
         _confirmation?.TrySetResult(false);
         _mediaSession?.Dispose();
         _notifier.Clear();

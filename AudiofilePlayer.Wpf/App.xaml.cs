@@ -5,7 +5,7 @@ namespace AudiofilePlayer.Wpf;
 
 internal partial class App : Application
 {
-    /// <summary>A folder or file from the command line, opened (and played) right away; null opens the saved folder.</summary>
+    /// <summary>A folder or file from the command line, opened right away (a music file also starts playing); null opens the saved folder or playlist.</summary>
     public string? StartPath { get; init; }
 
     /// <summary>Set when this is the first running instance: later launches hand their path to this window.</summary>
