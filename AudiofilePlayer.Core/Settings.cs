@@ -9,6 +9,9 @@ namespace AudiofilePlayer.Core;
 public sealed class Settings
 {
     public string? Folder { get; set; }
+
+    /// <summary>The playlist file that was playing when the app closed; opened on start instead of <see cref="Folder"/>.</summary>
+    public string? PlaylistFile { get; set; }
     public int Volume { get; set; } = 80;
     public bool Shuffle { get; set; }
     public bool Crossfade { get; set; }

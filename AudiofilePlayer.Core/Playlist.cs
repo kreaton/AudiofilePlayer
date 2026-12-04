@@ -71,6 +71,55 @@ internal sealed class Playlist
         Rebuild(startWith);
     }
 
+    /// <summary>
+    /// Adds tracks that are not in the list yet (in the given order) and makes the first of <paramref name="files"/>
+    /// current, whether it was new or already there. In order mode the new tracks go at the end of the list; in
+    /// shuffle mode they also go at the end of the list, but are played right after the current track, before the
+    /// rest of the round. Returns the tracks that were actually added.
+    /// </summary>
+    public List<string> AddTracks(IReadOnlyList<string> files)
+    {
+        var known = new HashSet<string>(_all, StringComparer.OrdinalIgnoreCase);
+        var added = new List<string>();
+        foreach (string f in files)
+        {
+            if (known.Add(f)) added.Add(f);
+        }
+        if (files.Count == 0) return added;
+
+        _all.AddRange(added);
+        if (_order.Count == 0 || _pos < 0)
+        {
+            Rebuild(null);
+        }
+        else if (Shuffle)
+        {
+            // The first dropped track starts now; the other new ones follow in random order.
+            var next = new List<string>(added);
+            int firstIndex = next.FindIndex(p => string.Equals(p, files[0], StringComparison.OrdinalIgnoreCase));
+            if (firstIndex >= 0)
+            {
+                string startNow = next[firstIndex];
+                next.RemoveAt(firstIndex);
+                ShuffleList(next);
+                next.Insert(0, startNow);
+            }
+            else
+            {
+                ShuffleList(next);
+            }
+            _order.InsertRange(_pos + 1, next);
+        }
+        else
+        {
+            _order.AddRange(added);
+        }
+
+        string first = _order.Find(p => string.Equals(p, files[0], StringComparison.OrdinalIgnoreCase)) ?? files[0];
+        MoveTo(first);
+        return added;
+    }
+
     public void SetShuffle(bool on)
     {
         if (Shuffle == on) return;

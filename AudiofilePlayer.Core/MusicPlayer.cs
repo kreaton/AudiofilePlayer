@@ -30,6 +30,8 @@ public sealed class MusicPlayer : IDisposable
 
     private PlayerState _state = PlayerState.Stopped;
     private string? _libraryRoot;
+    private string? _playlistFile;
+    private bool _playlistModified;
     private string? _infoPath;
     private TrackInfo? _info;
     private double _crossfadeSeconds;
@@ -70,8 +72,21 @@ public sealed class MusicPlayer : IDisposable
 
     public PlayerState State => _state;
 
-    /// <summary>The folder that was opened with <see cref="LoadFolderAsync"/>.</summary>
+    /// <summary>The folder that was opened with <see cref="LoadFolderAsync"/>; null while playing a playlist file.</summary>
     public string? LibraryFolder => _libraryRoot;
+
+    /// <summary>
+    /// The playlist file that was opened with <see cref="LoadPlaylistFileAsync"/> (or last saved with
+    /// <see cref="SavePlaylist"/> while playing one); null while playing a folder.
+    /// </summary>
+    public string? PlaylistFilePath => _playlistFile;
+
+    /// <summary>
+    /// True when tracks were deleted from, or added to, the opened playlist file since it was opened or saved, so
+    /// the file no longer matches the list. Ask the user whether to save it (<see cref="SavePlaylist"/>) before
+    /// opening something else.
+    /// </summary>
+    public bool IsPlaylistModified => _playlistModified;
 
     public string? CurrentPath => _playlist.Current;
     public string? CurrentDirectory => CurrentPath is { } p ? Path.GetDirectoryName(p) : null;
@@ -131,6 +146,9 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>True if the file is one the player plays, judged by its extension.</summary>
     public static bool IsSupportedFile(string path) => Playlist.IsTrackFile(path);
 
+    /// <summary>True if the file is a playlist the player opens (.afpl, .m3u, .m3u8), judged by its extension.</summary>
+    public static bool IsPlaylistFile(string path) => PlaylistFile.IsPlaylistFile(path);
+
     /// <summary>
     /// Scans the folder and all its subfolders for audio files (on a worker thread) and replaces the playlist.
     /// Stops playback; starts the first track if <paramref name="play"/> is true.
@@ -153,22 +171,125 @@ public sealed class MusicPlayer : IDisposable
         });
         ThrowIfDisposed();
 
+        _libraryRoot = root;
+        _playlistFile = null;
+        _playlistModified = false;
+        ReplaceTracks(files, index, start, play, notice: null);
+    }
+
+    /// <summary>
+    /// Reads a playlist file (.afpl, .m3u, .m3u8) on a worker thread and replaces the playlist with its tracks, in
+    /// the file's order. Tracks that no longer exist are left out (the returned counts say how many). Stops
+    /// playback; starts the first track if <paramref name="play"/> is true. While a playlist file is playing,
+    /// folders cannot be deleted (<see cref="CanDeleteCurrentDirectory"/> is false), only single tracks.
+    /// Throws if the playlist file itself cannot be read; the current playlist is then left as it was.
+    /// </summary>
+    public async Task<PlaylistFileContents> LoadPlaylistFileAsync(string file, bool play)
+    {
+        ThrowIfDisposed();
+        string full = Path.GetFullPath(file);
+        var (contents, index) = await Task.Run(() =>
+        {
+            PlaylistFileContents c = PlaylistFile.Read(full);
+            return (c, new ConcurrentDictionary<string, TrackSummary>(
+                c.Tracks.Select(f => KeyValuePair.Create(f, TrackSummary.FromFileName(f)))));
+        });
+        ThrowIfDisposed();
+
+        _libraryRoot = null;
+        _playlistFile = full;
+        _playlistModified = false;
+
+        var skipped = new List<string>();
+        if (contents.MissingCount > 0) skipped.Add($"{contents.MissingCount} missing");
+        if (contents.UnsupportedCount > 0) skipped.Add($"{contents.UnsupportedCount} unsupported");
+        string? notice = skipped.Count > 0 ? "Playlist: skipped " + string.Join(" and ", skipped) + " track(s)" : null;
+
+        ReplaceTracks(contents.Tracks.ToList(), index, null, play, notice);
+        return contents;
+    }
+
+    /// <summary>
+    /// Adds tracks to the list being played and starts the first of them right away (with the usual crossfade).
+    /// Each path can be a music file or a folder; a folder adds every music file in it and its subfolders, sorted
+    /// by folder and name. Tracks already in the list are not added twice; if the first one was already there, it
+    /// is simply played. New tracks go at the end of the list (in shuffle mode they play next, before the rest of
+    /// the round). While a playlist file is playing, adding marks it modified (<see cref="IsPlaylistModified"/>).
+    /// Returns how many tracks were added; nothing happens if the paths hold no music files.
+    /// </summary>
+    public async Task<int> AddAndPlayAsync(IEnumerable<string> paths)
+    {
+        ThrowIfDisposed();
+        List<string> requested = paths.ToList();
+        List<string> files = await Task.Run(() =>
+        {
+            var list = new List<string>();
+            foreach (string p in requested)
+            {
+                string full = Path.GetFullPath(p);
+                if (Directory.Exists(full)) list.AddRange(Playlist.Scan(full));
+                else if (File.Exists(full) && Playlist.IsTrackFile(full)) list.Add(full);
+            }
+            return list;
+        });
+        ThrowIfDisposed();
+        if (files.Count == 0) return 0;
+
+        List<string> added = _playlist.AddTracks(files);
+        if (added.Count > 0)
+        {
+            if (_playlistFile != null) _playlistModified = true;
+            AddToSearchIndex(added);
+        }
+
+        string notice = added.Count == 0 ? "Already in the list"
+            : added.Count == 1 ? "Added 1 track"
+            : $"Added {added.Count} tracks";
+        StartTrack(_playlist.Current, automatic: false, notice);
+        return added.Count;
+    }
+
+    /// <summary>
+    /// Saves the tracks being played as a playlist file, in list order (for a folder: sorted by folder and name, so
+    /// the folder structure is kept; for a playlist: its own order, without the deleted tracks). The extension
+    /// picks the format: .afpl, or M3U (.m3u/.m3u8). While a playlist file is playing, the saved file becomes the
+    /// opened playlist and <see cref="IsPlaylistModified"/> is cleared. Throws if the file cannot be written.
+    /// </summary>
+    public void SavePlaylist(string file)
+    {
+        ThrowIfDisposed();
+        string full = Path.GetFullPath(file);
+        var index = _searchIndex;
+        PlaylistFile.Write(full, _playlist.Tracks.ToList(),
+            p => index.TryGetValue(p, out TrackSummary? t) ? t : null);
+
+        if (_playlistFile != null)
+        {
+            _playlistFile = full;
+            _playlistModified = false;
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ReplaceTracks(List<string> files, ConcurrentDictionary<string, TrackSummary> index,
+                               string? start, bool play, string? notice)
+    {
         _engine.Stop();
         _advanceWhenResumed = false;
         _state = PlayerState.Stopped;
-        _libraryRoot = root;
         _playlist.SetTracks(files, start);
         StartSearchIndex(files, index);
         RefreshInfo();
 
         if (play && _playlist.Current is { } first)
         {
-            StartTrack(first, automatic: false);
+            StartTrack(first, automatic: false, notice);
         }
         else
         {
             TrackChanged?.Invoke(this, EventArgs.Empty);
             StateChanged?.Invoke(this, EventArgs.Empty);
+            if (notice != null) Notice?.Invoke(this, notice);
         }
     }
 
@@ -272,6 +393,23 @@ public sealed class MusicPlayer : IDisposable
         }, token);
     }
 
+    /// <summary>Makes added tracks searchable: by file name at once, by their tags once those are read in the background.</summary>
+    private void AddToSearchIndex(List<string> files)
+    {
+        var index = _searchIndex;
+        foreach (string f in files) index.TryAdd(f, TrackSummary.FromFileName(f));
+
+        CancellationToken token = _indexCancel?.Token ?? CancellationToken.None;   // a new folder or playlist stops it
+        _ = Task.Run(() =>
+        {
+            foreach (string file in files)
+            {
+                if (token.IsCancellationRequested) return;
+                lock (_fileLock) { index[file] = TrackSummary.Read(file); }
+            }
+        }, token);
+    }
+
     // ------------------------------------------------------------------ deleting
 
     /// <summary>
@@ -294,20 +432,22 @@ public sealed class MusicPlayer : IDisposable
             throw;
         }
 
+        if (_playlistFile != null) _playlistModified = true;
         string? next = _playlist.RemoveCurrentAndAdvance();
         FinishRemoval(next, "Deleted: " + Path.GetFileName(path));
     }
 
     /// <summary>
-    /// True if the current track's folder may be deleted. False when there is no track, or when the track is
-    /// directly in the opened library folder (deleting that would delete the whole library).
+    /// True if the current track's folder may be deleted. False when there is no track, when the track is
+    /// directly in the opened library folder (deleting that would delete the whole library), and always while a
+    /// playlist file is playing (its tracks can come from anywhere, so a folder is not "part of" the playlist).
     /// </summary>
     public bool CanDeleteCurrentDirectory
     {
         get
         {
             string? dir = CurrentDirectory;
-            if (dir == null || _libraryRoot == null) return false;
+            if (dir == null || _libraryRoot == null || _playlistFile != null) return false;
             string d = Normalize(dir), root = Normalize(_libraryRoot);
             string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
             return !string.Equals(d, root, StringComparison.OrdinalIgnoreCase)
@@ -347,8 +487,9 @@ public sealed class MusicPlayer : IDisposable
         ThrowIfDisposed();
         string dir = CurrentDirectory ?? throw new InvalidOperationException("There is no current track.");
         if (!CanDeleteCurrentDirectory)
-            throw new InvalidOperationException(
-                "The current track is directly in the opened folder; deleting its folder would delete the whole library.");
+            throw new InvalidOperationException(_playlistFile != null
+                ? "Folders cannot be deleted while a playlist file is playing."
+                : "The current track is directly in the opened folder; deleting its folder would delete the whole library.");
 
         ReleaseFiles();
         try
