@@ -168,6 +168,10 @@ Every push to `main` builds the app on GitHub Actions and publishes a new releas
 
 The repository must stay public, because the update check reads its releases without logging in.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release. It is rebuilt from the commit history after every release (`.github/workflows/changelog.yml`).
+
 ## License & Authorship
 
 This project is distributed under the terms of the [MIT License](LICENSE).
