@@ -27,7 +27,6 @@ jobs:
       matrix:
         include:
           - language: csharp
-          - language: javascript-typescript
           - language: actions
     steps:
       - uses: actions/checkout@v5

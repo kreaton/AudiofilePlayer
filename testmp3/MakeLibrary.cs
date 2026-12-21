@@ -7,7 +7,7 @@
 // Builds the fictional "Party Night" demo library used for the promo video's screenshots:
 // 6 albums x 5 silent MP3s (128 kbps, 44.1 kHz stereo) with full tags and generated cover art.
 // Usage (from this folder):  dotnet run MakeLibrary.cs -- <path to ffmpeg.exe>
-// The ffmpeg bundled with Remotion works: ..\promo-video\node_modules\@remotion\compositor-win32-x64-msvc\ffmpeg.exe
+// The ffmpeg bundled with Remotion works: the Video\AudiofilePlayer\node_modules\@remotion\compositor-win32-x64-msvc\ffmpeg.exe
 
 using System.Diagnostics;
 using System.IO;

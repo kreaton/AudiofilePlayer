@@ -45,7 +45,7 @@ The app checks for a newer version each time it starts, downloads it in the back
 - **Now-playing notification:** turn on the bell at the bottom right to get a silent notification when a new track starts while the player is in the background.
 - **Remembers your settings:** your last folder or playlist, favorites, volume, shuffle, crossfade and the toggles are still there next time.
 
-![Audiofile Player playing a track, with cover art, file details and tag information](promo-video/public/app/main-neon.png)
+![Audiofile Player playing a track, with cover art, file details and tag information](images/main-neon.png)
 
 ## Keyboard shortcuts
 
@@ -136,7 +136,6 @@ In JSON, each `\` in a path must be written twice (`\\`), or you can use `/` ins
 |---|---|
 | `AudiofilePlayer.Core` | The UI-independent player: audio engine with crossfading, playlist and shuffle, tag reading and settings. See its [API reference](AudiofilePlayer.Core/README.md). |
 | `AudiofilePlayer.Wpf` | WPF front end with the Fluent theme (`AudiofilePlayer.exe`). |
-| `promo-video` | Promo videos made with Remotion. See its [README](promo-video/README.md). |
 
 The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
 
