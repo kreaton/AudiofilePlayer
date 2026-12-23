@@ -5,6 +5,7 @@ updates:
   - package-ecosystem: "nuget"
     directories:
       - "/AudiofilePlayer.Core"
+      - "/AudiofilePlayer.Tests"
       - "/AudiofilePlayer.Wpf"
     schedule:
       interval: "weekly"

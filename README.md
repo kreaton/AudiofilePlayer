@@ -191,6 +191,7 @@ In JSON, each `\` in a path must be written twice (`\\`), or you can use `/` ins
 |---|---|
 | `AudiofilePlayer.Core` | The UI-independent player: audio engine with crossfading, playlist and shuffle, tag reading and settings. See its [API reference](AudiofilePlayer.Core/README.md). |
 | `AudiofilePlayer.Wpf` | WPF front end with the Fluent theme (`AudiofilePlayer.exe`). |
+| `AudiofilePlayer.Tests` | xUnit tests for the playlist logic and playlist files. Run them with `dotnet test`. |
 
 The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
 
@@ -218,7 +219,7 @@ dotnet run --project AudiofilePlayer.Wpf -- "D:\Music\Some Album\03 Some Track.m
 
 ### Releases
 
-Every push to `main` builds the app on GitHub Actions and publishes a new release, one patch version higher than the last (`.github/workflows/release.yml`). To push without releasing, add `[skip ci]` to the commit message. You can also start a release by hand from the repository's Actions tab.
+Every push to `main` runs the tests on GitHub Actions and, if they pass, builds the app and publishes a new release, one patch version higher than the last (`.github/workflows/release.yml`). To push without releasing, add `[skip ci]` to the commit message. You can also start a release by hand from the repository's Actions tab.
 
 The repository must stay public, because the update check reads its releases without logging in.
 

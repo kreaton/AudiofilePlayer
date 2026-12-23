@@ -35,6 +35,9 @@ Used to build or test only; not part of the shipped application.
 | Library | Version | Licence | Source | Modified |
 |---|---|---|---|---|
 | .NET Desktop Runtime (prerequisite, installed separately; not bundled) | 10.0 | MIT | [dotnet/runtime](https://github.com/dotnet/runtime) | No |
+| Microsoft.NET.Test.Sdk | 18.13.0 | MIT | [NuGet](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/18.13.0) · [source](https://github.com/microsoft/vstest) | No |
+| xunit | 2.9.3 | Apache-2.0 | [NuGet](https://www.nuget.org/packages/xunit/2.9.3) · [source](https://github.com/xunit/xunit) | No |
+| xunit.runner.visualstudio | 4.0.2 | Apache-2.0 | [NuGet](https://www.nuget.org/packages/xunit.runner.visualstudio/4.0.2) · [source](https://github.com/xunit/visualstudio.xunit) | No |
 
 ## Icons, images, audio and video
 
