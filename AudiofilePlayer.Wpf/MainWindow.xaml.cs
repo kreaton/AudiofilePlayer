@@ -1,36 +1,26 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using AudiofilePlayer.Core;
-using Velopack;
-using Velopack.Sources;
+using AudiofilePlayer.Wpf.Cards;
 
 namespace AudiofilePlayer.Wpf;
 
 /// <summary>
-/// View code only: window plumbing, the in-window cards (confirmation, about, search), keyboard shortcuts, and the accent/animation effects.
+/// View code only: window plumbing, drag and drop, keyboard shortcuts and the accent color. The in-window cards are in the Cards folder.
 /// All player logic lives in <see cref="PlayerViewModel"/> and AudiofilePlayer.Core.
 /// </summary>
 internal partial class MainWindow : Window, IDialogService
 {
-    // Public GitHub repo whose releases BuildRelease.ps1 uploads to
-    internal const string RepoUrl = "https://github.com/kreaton/AudiofilePlayer";
-
-    private readonly UpdateManager _updateManager = new(new GithubSource(RepoUrl, accessToken: null, prerelease: false));
     private readonly PlayerViewModel _vm;
     private readonly TrackNotifier _notifier;
     private MediaSession? _mediaSession;
-    private TaskCompletionSource<bool>? _confirmation;
 
     /// <param name="startPath">A folder or file from the command line ("Open with"), or null for the saved folder.</param>
     public MainWindow(string? startPath)
@@ -48,18 +38,12 @@ internal partial class MainWindow : Window, IDialogService
         SeekSlider.ValueChanged += SeekSlider_ValueChanged;
 
         VersionText.Text = "v" + AppInfo.Version;
-        AboutName.Text = AppInfo.Name;
-        AboutVersion.Text = "Version " + AppInfo.Version;
 
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewDragEnter += OnPreviewDragEnter;
         PreviewDragOver += OnPreviewDragOver;
         PreviewDragLeave += OnPreviewDragLeave;
         PreviewDrop += OnPreviewDrop;
-        _vm.SearchIndexReady += (_, _) =>
-        {
-            if (SearchOverlay.Visibility == Visibility.Visible) RunSearch();
-        };
         Loaded += async (_, _) =>
         {
             Focus();      // so the keyboard shortcuts work right away
@@ -102,15 +86,11 @@ internal partial class MainWindow : Window, IDialogService
                 ApplyAccent(_vm.Accent, animate: true);
                 break;
             case nameof(PlayerViewModel.CoverArt):
-                FadeIn(CoverCard, 1.0, 350);
-                FadeIn(BackdropImage, 0.42, 700);
+                ViewEffects.FadeIn(CoverCard, 1.0, 350);
+                ViewEffects.FadeIn(BackdropImage, 0.42, 700);
                 break;
         }
     }
-
-    private static void FadeIn(UIElement element, double to, int milliseconds) =>
-        element.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0, to, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = new QuadraticEase() });
 
     /// <summary>Retints the UI. The brush instances stay the same, so everything bound to them follows.</summary>
     private void ApplyAccent(Color color, bool animate)
@@ -152,39 +132,10 @@ internal partial class MainWindow : Window, IDialogService
 
     public Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText, string cancelText = "Cancel")
     {
-        _confirmation?.TrySetResult(false);
-        CloseCards();      // the taskbar's Delete can ask while a card is open, which would cover the question
-
-        DialogTitle.Text = title;
-        DialogMessage.Text = message;
-        DialogDetail.Text = detail;
-        DialogDetailBox.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
-        ConfirmButton.Content = confirmText;
-        CancelButton.Content = cancelText;
-
-        _confirmation = new TaskCompletionSource<bool>();
-        MainLayer.IsEnabled = false;
-        Overlay.Visibility = Visibility.Visible;
-        FadeIn(Overlay, 1.0, 160);
-
-        // Focus "Cancel" so a stray Enter or Space never deletes anything.
-        Dispatcher.BeginInvoke(new Action(() => CancelButton.Focus()), DispatcherPriority.Input);
-        return _confirmation.Task;
+        var card = new ConfirmCard(title, message, detail, confirmText, cancelText);
+        Cards.Show(card);
+        return card.Result;
     }
-
-    private void CloseConfirmation(bool result)
-    {
-        Overlay.Visibility = Visibility.Collapsed;
-        MainLayer.IsEnabled = true;
-        Focus();
-        var pending = _confirmation;
-        _confirmation = null;
-        pending?.TrySetResult(result);
-    }
-
-    private void CancelButton_Click(object sender, RoutedEventArgs e) => CloseConfirmation(false);
-
-    private void ConfirmButton_Click(object sender, RoutedEventArgs e) => CloseConfirmation(true);
 
     public void ShowMessage(string title, string message, bool isError) =>
         MessageBox.Show(this, message, title, MessageBoxButton.OK,
@@ -235,332 +186,19 @@ internal partial class MainWindow : Window, IDialogService
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
-    // ------------------------------------------------------------------ about card
-
-    private void AboutButton_Click(object sender, RoutedEventArgs e)
-    {
-        AboutIcon.Source ??= LoadLargestIconFrame();
-        MainLayer.IsEnabled = false;
-        AboutOverlay.Visibility = Visibility.Visible;
-        FadeIn(AboutOverlay, 1.0, 160);
-        Dispatcher.BeginInvoke(new Action(() => AboutCloseButton.Focus()), DispatcherPriority.Input);
-    }
-
-    private void CloseAbout()
-    {
-        AboutOverlay.Visibility = Visibility.Collapsed;
-        MainLayer.IsEnabled = true;
-        Focus();
-    }
-
-    private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_updateManager.IsInstalled)
-        {
-            MessageBox.Show(this, "Updates are only available in the installed app.", "Update Check", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        try
-        {
-            var newVersion = await _updateManager.CheckForUpdatesAsync();
-            if (newVersion == null)
-            {
-                MessageBox.Show(this, "No updates available.", "Update Check", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            var confirm = MessageBox.Show(this,
-                $"A new version ({newVersion.TargetFullRelease.Version}) is available. Do you want to download and install it now?",
-                "Update Available", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (confirm != MessageBoxResult.Yes)
-                return;
-
-            await _updateManager.DownloadUpdatesAsync(newVersion);
-
-            // Install and restart once the window has closed the normal way, saving the settings
-            _updateManager.WaitExitThenApplyUpdates(newVersion);
-            Close();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"Update failed: {ex.Message}", "Update Error", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-    }
-
-    private void AboutClose_Click(object sender, RoutedEventArgs e) => CloseAbout();
-
-    private void AboutShortcuts_Click(object sender, RoutedEventArgs e)
-    {
-        CloseAbout();
-        OpenShortcuts();
-    }
-
-    private void AboutOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CloseAbout();
-
-    // Clicks on the card itself must not reach the overlay behind it.
-    private void Card_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
-
-    private void Link_RequestNavigate(object sender, RequestNavigateEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
-        }
-        catch
-        {
-            // No browser available: nothing useful to do.
-        }
-        e.Handled = true;
-    }
-
-    /// <summary>The 256 px frame of app.ico; a plain Image would pick the first (16 px) frame and blur it.</summary>
-    private static ImageSource? LoadLargestIconFrame()
-    {
-        try
-        {
-            var decoder = BitmapDecoder.Create(new Uri("pack://application:,,,/app.ico"),
-                BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            return decoder.Frames.MaxBy(f => f.PixelWidth);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    // ------------------------------------------------------------------ keyboard shortcuts card
-
-    private void OpenShortcuts()
-    {
-        MainLayer.IsEnabled = false;
-        ShortcutsOverlay.Visibility = Visibility.Visible;
-        FadeIn(ShortcutsOverlay, 1.0, 160);
-        Dispatcher.BeginInvoke(new Action(() => ShortcutsCloseButton.Focus()), DispatcherPriority.Input);
-    }
-
-    private void CloseShortcuts()
-    {
-        ShortcutsOverlay.Visibility = Visibility.Collapsed;
-        MainLayer.IsEnabled = true;
-        Focus();
-    }
-
-    private void ShortcutsClose_Click(object sender, RoutedEventArgs e) => CloseShortcuts();
-
-    private void ShortcutsOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CloseShortcuts();
-
-    // ------------------------------------------------------------------ search card
-
-    private const int MaxSearchResults = 100;
+    // ------------------------------------------------------------------ cards
 
     private void SearchButton_Click(object sender, RoutedEventArgs e) => OpenSearch();
 
-    private void OpenSearch()
-    {
-        SearchBox.Text = "";
-        RunSearch();
-        MainLayer.IsEnabled = false;
-        SearchOverlay.Visibility = Visibility.Visible;
-        FadeIn(SearchOverlay, 1.0, 160);
-        Dispatcher.BeginInvoke(new Action(() => SearchBox.Focus()), DispatcherPriority.Input);
-    }
-
-    private void CloseSearch()
-    {
-        SearchOverlay.Visibility = Visibility.Collapsed;
-        MainLayer.IsEnabled = true;
-        Focus();
-    }
-
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RunSearch();
-
-    private void RunSearch()
-    {
-        string? selected = (SearchList.SelectedItem as TrackSummary)?.FilePath;
-        var results = _vm.SearchTracks(SearchBox.Text, MaxSearchResults);
-
-        SearchList.ItemsSource = results;
-        SearchList.SelectedItem = results.FirstOrDefault(t => t.FilePath == selected) ?? results.FirstOrDefault();
-        if (SearchList.SelectedItem != null) SearchList.ScrollIntoView(SearchList.SelectedItem);
-
-        string count = !_vm.HasTracks ? "No tracks loaded"
-            : results.Count == 0 ? "No matches"
-            : results.Count == MaxSearchResults ? $"First {MaxSearchResults} tracks - type more to narrow it down"
-            : results.Count == 1 ? "1 track"
-            : $"{results.Count} tracks";
-        SearchHint.Text = _vm.IsSearchIndexReady ? count : count + " (still reading tags, some may be missing)";
-    }
-
-    private void MoveSearchSelection(int delta)
-    {
-        if (SearchList.Items.Count == 0) return;
-        SearchList.SelectedIndex = Math.Clamp(SearchList.SelectedIndex + delta, 0, SearchList.Items.Count - 1);
-        SearchList.ScrollIntoView(SearchList.SelectedItem);
-    }
-
-    private void PlaySearchSelection()
-    {
-        if (SearchList.SelectedItem is not TrackSummary track) return;
-        CloseSearch();
-        _vm.PlayTrack(track.FilePath);
-    }
-
-    private void SearchPlay_Click(object sender, RoutedEventArgs e) => PlaySearchSelection();
-
-    private void SearchClose_Click(object sender, RoutedEventArgs e) => CloseSearch();
-
-    private void SearchOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CloseSearch();
-
-    // Double-clicking a row plays it; the scrollbar and empty space must not.
-    private void SearchList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (ItemsControl.ContainerFromElement(SearchList, (DependencyObject)e.OriginalSource) is ListBoxItem)
-            PlaySearchSelection();
-    }
-
-    /// <summary>These keys drive the list from anywhere in the card; anything else is typed into the search box.</summary>
-    private void HandleSearchKey(KeyEventArgs e)
-    {
-        if (e.Key != Key.Tab && SearchList.IsKeyboardFocusWithin) SearchBox.Focus();     // a row was clicked
-
-        switch (e.Key)
-        {
-            case Key.Escape: CloseSearch(); break;
-            case Key.Enter: PlaySearchSelection(); break;
-            case Key.Down: MoveSearchSelection(1); break;
-            case Key.Up: MoveSearchSelection(-1); break;
-            case Key.PageDown: MoveSearchSelection(8); break;
-            case Key.PageUp: MoveSearchSelection(-8); break;
-            default: return;
-        }
-        e.Handled = true;
-    }
-
-    // ------------------------------------------------------------------ favorites card
-
     private void FavoritesButton_Click(object sender, RoutedEventArgs e) => OpenFavorites();
 
-    private void OpenFavorites()
-    {
-        LoadFavorites(selectPath: _vm.IsFavorite ? _vm.FolderText : null);
-        MainLayer.IsEnabled = false;
-        FavoritesOverlay.Visibility = Visibility.Visible;
-        FadeIn(FavoritesOverlay, 1.0, 160);
-        Dispatcher.BeginInvoke(new Action(FocusFavoriteRow), DispatcherPriority.Input);
-    }
+    private void AboutButton_Click(object sender, RoutedEventArgs e) => Cards.Show(new AboutCard(OpenShortcuts));
 
-    private void CloseFavorites()
-    {
-        FavoritesOverlay.Visibility = Visibility.Collapsed;
-        MainLayer.IsEnabled = true;
-        Focus();
-    }
+    private void OpenSearch() => Cards.Show(new SearchCard(_vm));
 
-    /// <summary>Fills the list and selects <paramref name="selectPath"/>, or else the first folder that can be opened.</summary>
-    private void LoadFavorites(string? selectPath)
-    {
-        var favorites = _vm.GetFavorites();
-        FavoritesList.ItemsSource = favorites;
-        FavoritesList.SelectedItem =
-            favorites.FirstOrDefault(f => string.Equals(f.Path, selectPath, StringComparison.OrdinalIgnoreCase))
-            ?? favorites.FirstOrDefault(f => f.IsAvailable)
-            ?? favorites.FirstOrDefault();
-        if (FavoritesList.SelectedItem != null) FavoritesList.ScrollIntoView(FavoritesList.SelectedItem);
+    private void OpenFavorites() => Cards.Show(new FavoritesCard(_vm));
 
-        int missing = favorites.Count(f => !f.IsAvailable);
-        FavoritesHint.Text = favorites.Count == 0
-            ? "No favorites yet. Open a folder and click the star before its name to add it here."
-            : (favorites.Count == 1 ? "1 folder" : $"{favorites.Count} folders")
-              + (missing > 0 ? $" ({missing} not available right now, shown dimmed)" : "");
-        UpdateFavoritesOpenButton();
-    }
-
-    private void FocusFavoriteRow()
-    {
-        if (FavoritesList.SelectedItem != null
-            && FavoritesList.ItemContainerGenerator.ContainerFromItem(FavoritesList.SelectedItem) is ListBoxItem row)
-            row.Focus();
-        else
-            FavoritesList.Focus();
-    }
-
-    private void UpdateFavoritesOpenButton() =>
-        FavoritesOpenButton.IsEnabled = FavoritesList.SelectedItem is FavoriteFolder { IsAvailable: true } && !_vm.IsBusy;
-
-    private async void OpenFavoriteSelection()
-    {
-        // Check again: a drive can have been unplugged while the card was open.
-        if (FavoritesList.SelectedItem is not FavoriteFolder favorite || _vm.IsBusy) return;
-        if (!Directory.Exists(favorite.Path))
-        {
-            LoadFavorites(favorite.Path);
-            return;
-        }
-        CloseFavorites();
-        await _vm.OpenFavoriteAsync(favorite.Path);
-    }
-
-    private void RemoveFavorite(FavoriteFolder favorite)
-    {
-        int index = FavoritesList.Items.IndexOf(favorite);
-        _vm.RemoveFavorite(favorite.Path);
-        LoadFavorites(selectPath: null);
-        if (FavoritesList.Items.Count > 0)
-            FavoritesList.SelectedIndex = Math.Clamp(index, 0, FavoritesList.Items.Count - 1);
-        UpdateFavoritesOpenButton();
-        Dispatcher.BeginInvoke(new Action(FocusFavoriteRow), DispatcherPriority.Input);
-    }
-
-    private void FavoriteRemove_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is FavoriteFolder favorite) RemoveFavorite(favorite);
-    }
-
-    private void FavoritesList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateFavoritesOpenButton();
-
-    private void FavoritesOpen_Click(object sender, RoutedEventArgs e) => OpenFavoriteSelection();
-
-    private void FavoritesClose_Click(object sender, RoutedEventArgs e) => CloseFavorites();
-
-    private void FavoritesOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CloseFavorites();
-
-    // Double-clicking a row opens it; the remove button, scrollbar and empty space must not.
-    private void FavoritesList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject source
-            && ItemsControl.ContainerFromElement(FavoritesList, source) is ListBoxItem
-            && FindAncestor<Button>(source) == null)
-            OpenFavoriteSelection();
-    }
-
-    private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
-    {
-        while (element is not null and not T)
-            element = element is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(element)
-                : LogicalTreeHelper.GetParent(element);
-        return element as T;
-    }
-
-    private void HandleFavoritesKey(KeyEventArgs e)
-    {
-        switch (e.Key)
-        {
-            case Key.Escape:
-                CloseFavorites();
-                break;
-            case Key.Enter when FavoritesList.IsKeyboardFocusWithin || Keyboard.FocusedElement == FavoritesList:
-                OpenFavoriteSelection();
-                break;
-            case Key.Delete when FavoritesList.SelectedItem is FavoriteFolder favorite:
-                RemoveFavorite(favorite);
-                break;
-            default:
-                return;     // arrows, Tab and Enter on a focused button work as usual
-        }
-        e.Handled = true;
-    }
+    private void OpenShortcuts() => Cards.Show(new ShortcutsCard());
 
     // ------------------------------------------------------------------ drag and drop, "Open with"
 
@@ -588,8 +226,8 @@ internal partial class MainWindow : Window, IDialogService
 
     private static bool IsShiftDown(DragEventArgs e) => (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
 
-    /// <summary>Not while a card is open (the main layer is disabled then) or a folder is still loading.</summary>
-    private bool CanAcceptDrop => MainLayer.IsEnabled && !_vm.IsBusy;
+    /// <summary>Not while a card is open or a folder is still loading.</summary>
+    private bool CanAcceptDrop => !Cards.IsOpen && !_vm.IsBusy;
 
     private void OnPreviewDragEnter(object sender, DragEventArgs e)
     {
@@ -690,7 +328,7 @@ internal partial class MainWindow : Window, IDialogService
         if (DropOverlay.Visibility != Visibility.Visible)
         {
             DropOverlay.Visibility = Visibility.Visible;
-            FadeIn(DropOverlay, 1.0, 120);
+            ViewEffects.FadeIn(DropOverlay, 1.0, 120);
         }
     }
 
@@ -703,45 +341,16 @@ internal partial class MainWindow : Window, IDialogService
     public async void OpenFromOtherInstance(string path)
     {
         BringToFront();
-        if (_confirmation != null) CloseConfirmation(false);
-        CloseCards();
+        Cards.Close();
         await _vm.OpenPathAsync(path);
-    }
-
-    private void CloseCards()
-    {
-        if (AboutOverlay.Visibility == Visibility.Visible) CloseAbout();
-        if (ShortcutsOverlay.Visibility == Visibility.Visible) CloseShortcuts();
-        if (SearchOverlay.Visibility == Visibility.Visible) CloseSearch();
-        if (FavoritesOverlay.Visibility == Visibility.Visible) CloseFavorites();
     }
 
     // ------------------------------------------------------------------ window events
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_confirmation != null || AboutOverlay.Visibility == Visibility.Visible
-            || ShortcutsOverlay.Visibility == Visibility.Visible)
-        {
-            bool closeShortcuts = ShortcutsOverlay.Visibility == Visibility.Visible && e.Key == Key.F1;
-            if (e.Key != Key.Escape && !closeShortcuts) return;      // no shortcuts underneath a card
-            if (_confirmation != null) CloseConfirmation(false);
-            else if (ShortcutsOverlay.Visibility == Visibility.Visible) CloseShortcuts();
-            else CloseAbout();
-            e.Handled = true;
-        }
-        else if (SearchOverlay.Visibility == Visibility.Visible)
-        {
-            HandleSearchKey(e);
-        }
-        else if (FavoritesOverlay.Visibility == Visibility.Visible)
-        {
-            HandleFavoritesKey(e);
-        }
-        else
-        {
-            HandleShortcut(e);
-        }
+        if (Cards.Current is { } card) card.HandleKey(e);      // no shortcuts underneath a card
+        else HandleShortcut(e);
     }
 
     /// <summary>
@@ -818,15 +427,14 @@ internal partial class MainWindow : Window, IDialogService
         {
             e.Cancel = true;
             _playlistSaveOffered = true;
-            if (_confirmation != null) CloseConfirmation(false);
-            CloseCards();
+            Cards.Close();
             BringToFront();
             await _vm.OfferToSavePlaylistAsync();
             await Dispatcher.BeginInvoke(Close, DispatcherPriority.Background);   // not from inside Closing
             return;
         }
 
-        _confirmation?.TrySetResult(false);
+        Cards.Close();
         _mediaSession?.Dispose();
         _notifier.Clear();
         _vm.Dispose();

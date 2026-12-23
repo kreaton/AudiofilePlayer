@@ -27,7 +27,7 @@ internal static class Program
             return;
 
         // Check GitHub for a newer version in the background; it installs after the app closes.
-        BackgroundUpdate.Start(MainWindow.RepoUrl);
+        BackgroundUpdate.Start(AppInfo.RepoUrl);
 
         var app = new App { StartPath = startPath, Instance = instance };
         app.InitializeComponent();

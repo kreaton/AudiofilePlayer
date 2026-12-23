@@ -1,0 +1,35 @@
+<local:Card x:Class="AudiofilePlayer.Wpf.Cards.SearchCard"
+            x:ClassModifier="internal"
+            xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:local="clr-namespace:AudiofilePlayer.Wpf.Cards"
+            Width="640" Padding="26,24,26,22">
+    <StackPanel>
+        <TextBlock Text="Find a track" FontSize="21" FontWeight="SemiBold"/>
+        <TextBox x:Name="SearchBox" Margin="0,14,0,0" FontSize="15" TextChanged="SearchBox_TextChanged"
+                 ToolTip="Type any part of the artist, album or song title"/>
+        <TextBlock x:Name="Hint" Margin="2,8,0,8" FontSize="12" Foreground="{StaticResource TextTertiary}"/>
+        <ListBox x:Name="List" Height="340" Background="Transparent" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="List_MouseDoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="2,3">
+                        <TextBlock Text="{Binding DisplayTitle}" FontSize="14" TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock Text="{Binding DisplaySubtitle}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <Grid Margin="0,14,0,0">
+            <TextBlock Text="↑ ↓ select   •   Enter play   •   Esc close" FontSize="12" VerticalAlignment="Center"
+                       Foreground="{StaticResource TextTertiary}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource PillButton}" Content="Close" MinWidth="96" Click="Close_Click"/>
+                <Button Style="{StaticResource AccentPill}" Content="Play" MinWidth="96" Margin="10,0,0,0" Click="Play_Click"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</local:Card>
