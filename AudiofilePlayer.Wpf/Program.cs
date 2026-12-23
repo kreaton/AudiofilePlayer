@@ -10,8 +10,10 @@ internal static class Program
     {
         // Must be the first thing to run: handles Velopack's install/update/uninstall hooks
         // and may exit the process. Don't swallow exceptions here.
+        // It installs an update that was downloaded earlier, but not while another player is open: that would close it.
         // The hooks add the player to Explorer's "Open with" list for the audio file types it plays, and remove it again.
         VelopackApp.Build()
+            .SetAutoApplyOnStartup(!SingleInstance.IsAnotherPlayerRunning())
             .OnAfterInstallFastCallback(_ => FileAssociations.TryRun(FileAssociations.Register))
             .OnAfterUpdateFastCallback(_ => FileAssociations.TryRun(FileAssociations.Register))
             .OnBeforeUninstallFastCallback(_ => FileAssociations.TryRun(FileAssociations.Unregister))
@@ -27,13 +29,13 @@ internal static class Program
             return;
 
         // Check GitHub for a newer version in the background; it installs after the app closes.
-        BackgroundUpdate.Start(AppInfo.RepoUrl);
+        Updater.Start(AppInfo.RepoUrl);
 
         var app = new App { StartPath = startPath, Instance = instance };
         app.InitializeComponent();
         app.Run();
 
-        BackgroundUpdate.ApplyOnExit();
+        Updater.InstallOnExit();
     }
 
     private static string? TryGetFullPath(string arg)

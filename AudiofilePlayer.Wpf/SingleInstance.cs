@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -35,6 +36,36 @@ internal sealed class SingleInstance : IDisposable
         if (createdNew) return new SingleInstance(mutex);
         mutex.Dispose();
         return null;
+    }
+
+    /// <summary>
+    /// True if another process runs from this same exe. Unlike <see cref="Claim"/> it also finds a second player,
+    /// which has no claim of its own.
+    /// </summary>
+    public static bool IsAnotherPlayerRunning()
+    {
+        using var self = Process.GetCurrentProcess();
+        bool found = false;
+        foreach (Process process in Process.GetProcessesByName(self.ProcessName))
+        {
+            using (process)
+            {
+                if (process.Id == self.Id) continue;
+                try
+                {
+                    found |= string.Equals(process.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
+                }
+                catch (InvalidOperationException)
+                {
+                    // It has just closed.
+                }
+                catch (Win32Exception)
+                {
+                    found = true;      // no access (started as administrator): assume it is a player
+                }
+            }
+        }
+        return found;
     }
 
     /// <summary>Sends the path to the running instance. False if it could not be reached (then just start normally).</summary>

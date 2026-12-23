@@ -50,7 +50,7 @@
             <Hyperlink NavigateUri="https://github.com/kreaton" RequestNavigate="Link_RequestNavigate" ToolTip="github.com/kreaton" Foreground="{StaticResource TextSecondary}">© 2026 Per Hejndorf</Hyperlink>
         </TextBlock>
         <StackPanel Orientation="Horizontal" Margin="0,18,0,0" HorizontalAlignment="Center">
-            <Button Style="{StaticResource AccentPill}" Content="Check for updates"
+            <Button x:Name="UpdateButton" Style="{StaticResource AccentPill}" Content="Check for updates"
                     Margin="0,0,8,0" Click="CheckForUpdates_Click"/>
             <Button x:Name="CloseButton" Style="{StaticResource AccentPill}" Content="Close"
                     MinWidth="110" Click="Close_Click"/>

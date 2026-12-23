@@ -3,8 +3,6 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
-using Velopack;
-using Velopack.Sources;
 
 namespace AudiofilePlayer.Wpf.Cards;
 
@@ -30,37 +28,49 @@ internal partial class AboutCard : Card
     {
         // The card can be closed while this is waiting for GitHub, so it holds on to the window.
         if (Window.GetWindow(this) is not { } window) return;
+
+        if (!Updater.IsAvailable)
+        {
+            MessageBox.Show(window, "Updates are only available in the installed app.", "Update Check", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = "Checking…";
         try
         {
-            var updateManager = new UpdateManager(new GithubSource(AppInfo.RepoUrl, accessToken: null, prerelease: false));
-            if (!updateManager.IsInstalled)
-            {
-                MessageBox.Show(window, "Updates are only available in the installed app.", "Update Check", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            var newVersion = await updateManager.CheckForUpdatesAsync();
-            if (newVersion == null)
+            if (await Updater.DownloadLatestAsync() is not { } update)
             {
                 MessageBox.Show(window, "No updates available.", "Update Check", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
+            if (SingleInstance.IsAnotherPlayerRunning())
+            {
+                MessageBox.Show(window,
+                    $"Version {update.Version} is ready. It installs when you close all open players.",
+                    "Update Available", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             var confirm = MessageBox.Show(window,
-                $"A new version ({newVersion.TargetFullRelease.Version}) is available. Do you want to download and install it now?",
+                $"Version {update.Version} is ready. Do you want to restart the player and install it now?\n\nIf you choose No, it installs when you close the player.",
                 "Update Available", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (confirm != MessageBoxResult.Yes)
                 return;
 
-            await updateManager.DownloadUpdatesAsync(newVersion);
-
-            // Install and restart once the window has closed the normal way, saving the settings
-            updateManager.WaitExitThenApplyUpdates(newVersion);
+            // Installs once the window has closed the normal way, saving the settings
+            Updater.RestartAfterInstall();
             window.Close();
         }
         catch (Exception ex)
         {
             MessageBox.Show(window, $"Update failed: {ex.Message}", "Update Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            UpdateButton.Content = "Check for updates";
+            UpdateButton.IsEnabled = true;
         }
     }
 
