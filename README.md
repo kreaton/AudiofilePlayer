@@ -191,7 +191,7 @@ In JSON, each `\` in a path must be written twice (`\\`), or you can use `/` ins
 |---|---|
 | `AudiofilePlayer.Core` | The UI-independent player: audio engine with crossfading, playlist and shuffle, tag reading and settings. See its [API reference](AudiofilePlayer.Core/README.md). |
 | `AudiofilePlayer.Wpf` | WPF front end with the Fluent theme (`AudiofilePlayer.exe`). |
-| `AudiofilePlayer.Tests` | xUnit tests for the playlist logic and playlist files. Run them with `dotnet test`. |
+| `AudiofilePlayer.Tests` | xUnit tests for the playlist logic, playlist files and settings. Run them with `dotnet test`. |
 
 The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
 
