@@ -94,7 +94,7 @@ If there's no context (for example a console app), it falls back to a plain `Syn
 
 | Method | Description |
 |---|---|
-| `Task LoadFolderAsync(string folder, bool play)` | Scans `folder` and all its subfolders for audio files on a worker thread, then replaces the playlist. Tracks are sorted by folder, then file name. Stops current playback first, and starts the first track if `play` is `true`. Await it on the UI thread. |
+| `Task LoadFolderAsync(string folder, bool play, string? startTrack = null)` | Scans `folder` and all its subfolders for audio files on a worker thread, then replaces the playlist. Tracks are sorted by folder, then file name. Stops current playback first, and starts the first track if `play` is `true`. If `startTrack` is one of the tracks found, it becomes the current track instead of the first. Await it on the UI thread. |
 | `void Play()` | Resumes when paused. When stopped, starts the current track. |
 | `void Pause()` | Pauses. If the track ends while paused, playback continues with the next track on `Play()`. |
 | `void Next()` | Goes to the next track. In order mode it wraps around at the end; in shuffle mode a new round starts. |
@@ -141,10 +141,10 @@ These methods delete files on disk, so ask the user first. By default files go t
 
 | Member | Description |
 |---|---|
-| `void DeleteCurrentTrack(bool useRecycleBin = true)` | Deletes the current track's file, removes it from the playlist and plays the next track. Throws `InvalidOperationException` when there's no track. If the delete fails, the exception is rethrown and the player is left stopped with the playlist unchanged. |
+| `void DeleteCurrentTrack(string confirmedPath, bool useRecycleBin = true)` | Deletes the current track's file, removes it from the playlist and plays the next track. `confirmedPath` is the track the user agreed to delete. Throws `InvalidOperationException`, deleting nothing, when there's no track or another track has become current since. If the delete fails, the exception is rethrown and the player is left stopped with the playlist unchanged. |
 | `bool CanDeleteCurrentDirectory` | `true` when the current track's folder can be deleted. It's `false` when there's no track, when the track sits directly in `LibraryFolder` (deleting that folder would delete the whole library), and while a playlist file is playing. Use it to enable or disable the "delete folder" command. |
 | `DirectoryDeletionPreview GetCurrentDirectoryDeletionPreview()` | Counts what `DeleteCurrentDirectory` would remove, for the confirmation dialog. |
-| `void DeleteCurrentDirectory(bool useRecycleBin = true)` | Deletes the current track's folder, including subfolders and non-audio files. It removes all of that folder's tracks from the playlist and plays the first track after it that's outside the folder. Throws `InvalidOperationException` if `CanDeleteCurrentDirectory` is `false`. |
+| `void DeleteCurrentDirectory(string confirmedFolder, bool useRecycleBin = true)` | Deletes the current track's folder, including subfolders and non-audio files. It removes all of that folder's tracks from the playlist and plays the first track after it that's outside the folder. `confirmedFolder` is the `FolderPath` of the preview the user agreed to. Throws `InvalidOperationException`, deleting nothing, if `CanDeleteCurrentDirectory` is `false` or the current track is in another folder by now. |
 
 Example of a confirmed folder delete:
 
@@ -155,7 +155,7 @@ if (player.CanDeleteCurrentDirectory)
     string question = $"Delete \"{p.FolderPath}\"?\n{p.FileCount} files ({p.TrackCount} tracks), {p.TotalBytes / 1048576.0:0.0} MB";
     if (AskUser(question))
     {
-        try { player.DeleteCurrentDirectory(); }
+        try { player.DeleteCurrentDirectory(p.FolderPath); }
         catch (Exception ex) { ShowError(ex.Message); }
     }
 }
@@ -215,6 +215,7 @@ One search result. Tags that are missing, or haven't been read yet, are empty st
 | Member | Description |
 |---|---|
 | `string? Folder` | Last opened folder. |
+| `string? PlaylistFile` | The playlist file that was open when the app closed, or `null`. Open it on start instead of `Folder`. |
 | `int Volume` | 0–100, default 80. |
 | `bool Shuffle` | Default `false`. |
 | `bool Crossfade` | Whether crossfading is on, default `false`. |
@@ -246,4 +247,4 @@ These types are `internal`. They're described here to help you work on the libra
 
 - **`Playlist`**: the sorted track list plus the play order. In shuffle mode the order is a random permutation (Fisher–Yates) that's rebuilt after each full round. It also removes deleted tracks or folders and picks the next track after a removal.
 - **`AudioEngine`**: the audio pipeline: voices → `MixingSampleProvider` → master `VolumeSampleProvider` → `WaveOutEvent`. The output runs all the time and plays silence when nothing is playing, so pausing and resuming are instant. Starting a track while another is playing fades the old one out while the new one fades in. `TrackEnding` is raised on the audio thread, `CrossfadeSeconds` before the end of the current track. `MusicPlayer` posts it on to the UI thread.
-- **`Voice`**: one playing track. It decodes the file with `AudioFileReader` and converts it to 44.1 kHz stereo float. It applies a fade-in/fade-out envelope per frame and removes itself from the mixer once it has faded out. Only mono and stereo files are supported.
+- **`Voice`**: one playing track. It decodes the file with `AudioFileReader` and converts it to 44.1 kHz stereo float. It applies a fade-in/fade-out envelope per frame and removes itself from the mixer once it has faded out. Files with more than two channels are mixed down to stereo first.

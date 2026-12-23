@@ -416,10 +416,15 @@ public sealed class MusicPlayer : IDisposable
     /// Deletes the current track's file and plays the next track. Ask the user first.
     /// Throws (and leaves the player stopped, playlist unchanged) if the file cannot be deleted.
     /// </summary>
-    public void DeleteCurrentTrack(bool useRecycleBin = true)
+    /// <param name="confirmedPath">The track the user agreed to delete (<see cref="CurrentPath"/> when asking). If another
+    /// track has become current since, nothing is deleted and InvalidOperationException is thrown.</param>
+    /// <param name="useRecycleBin">False deletes the file permanently.</param>
+    public void DeleteCurrentTrack(string confirmedPath, bool useRecycleBin = true)
     {
         ThrowIfDisposed();
         string path = _playlist.Current ?? throw new InvalidOperationException("There is no current track.");
+        if (!string.Equals(path, confirmedPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Another track is playing now, so nothing was deleted.");
 
         ReleaseFiles();                       // Windows will not delete a file that is still open
         try
@@ -482,10 +487,15 @@ public sealed class MusicPlayer : IDisposable
     /// its tracks from the playlist and plays the next track outside it. Ask the user first.
     /// Refuses (InvalidOperationException) if <see cref="CanDeleteCurrentDirectory"/> is false.
     /// </summary>
-    public void DeleteCurrentDirectory(bool useRecycleBin = true)
+    /// <param name="confirmedFolder">The folder the user agreed to delete (<see cref="DirectoryDeletionPreview.FolderPath"/>).
+    /// If the current track is in another folder by now, nothing is deleted and InvalidOperationException is thrown.</param>
+    /// <param name="useRecycleBin">False deletes the folder permanently.</param>
+    public void DeleteCurrentDirectory(string confirmedFolder, bool useRecycleBin = true)
     {
         ThrowIfDisposed();
         string dir = CurrentDirectory ?? throw new InvalidOperationException("There is no current track.");
+        if (!string.Equals(dir, confirmedFolder, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("A track in another folder is playing now, so nothing was deleted.");
         if (!CanDeleteCurrentDirectory)
             throw new InvalidOperationException(_playlistFile != null
                 ? "Folders cannot be deleted while a playlist file is playing."

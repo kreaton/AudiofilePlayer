@@ -153,6 +153,7 @@ internal partial class MainWindow : Window, IDialogService
     public Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText, string cancelText = "Cancel")
     {
         _confirmation?.TrySetResult(false);
+        CloseCards();      // the taskbar's Delete can ask while a card is open, which would cover the question
 
         DialogTitle.Text = title;
         DialogMessage.Text = message;

@@ -48,11 +48,11 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _player.Volume = (int)Math.Round(_volume);
 
         OpenFolderCommand = new RelayCommand(async () => await OpenFolderAsync(), () => !IsBusy);
-        PlayPauseCommand = new RelayCommand(TogglePlayPause, () => HasTracks);
-        PreviousCommand = new RelayCommand(_player.Previous, () => HasTracks);
-        NextCommand = new RelayCommand(_player.Next, () => HasTracks);
-        DeleteTrackCommand = new RelayCommand(async () => await DeleteTrackAsync(), () => CanDeleteTrack);
-        DeleteFolderCommand = new RelayCommand(async () => await DeleteFolderAsync(), () => CanDeleteFolder);
+        PlayPauseCommand = new RelayCommand(TogglePlayPause, () => HasTracks && !IsPromptOpen);
+        PreviousCommand = new RelayCommand(_player.Previous, () => HasTracks && !IsPromptOpen);
+        NextCommand = new RelayCommand(_player.Next, () => HasTracks && !IsPromptOpen);
+        DeleteTrackCommand = new RelayCommand(async () => await DeleteTrackAsync(), () => CanDeleteTrack && !IsPromptOpen);
+        DeleteFolderCommand = new RelayCommand(async () => await DeleteFolderAsync(), () => CanDeleteFolder && !IsPromptOpen);
         ToggleFavoriteCommand = new RelayCommand(ToggleFavorite, () => HasFolder);
         OpenPlaylistCommand = new RelayCommand(async () => await OpenPlaylistAsync(), () => !IsBusy);
         SavePlaylistCommand = new RelayCommand(SavePlaylistAs, () => HasTracks && !IsBusy);
@@ -637,7 +637,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         if (!_player.IsPlaylistModified || _player.PlaylistFilePath is not { } file) return;
 
         PauseForPrompt();
-        bool save = await _dialogs.ConfirmAsync(
+        bool save = await ConfirmAsync(
             "Save the changes to this playlist?",
             "You added or deleted tracks while playing this playlist, so the playlist file no longer matches " +
             "the list. Save the list as it is now?",
@@ -701,7 +701,30 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
     private void ResumeAfterPrompt(bool wasPlaying)
     {
-        if (wasPlaying) _player.Play();
+        if (wasPlaying && !IsPromptOpen) _player.Play();
+    }
+
+    private int _openPrompts;      // a new prompt can replace one whose caller has not finished yet
+
+    /// <summary>
+    /// A confirmation is open. The window blocks its own buttons then, but the media keys, the media overlay and the
+    /// taskbar buttons still reach the commands, and must not change the track the user is being asked about.
+    /// </summary>
+    private bool IsPromptOpen => _openPrompts > 0;
+
+    private async Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText, string cancelText = "Cancel")
+    {
+        _openPrompts++;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            return await _dialogs.ConfirmAsync(title, message, detail, confirmText, cancelText);
+        }
+        finally
+        {
+            _openPrompts--;
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     private async Task DeleteTrackAsync()
@@ -713,7 +736,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         {
             bool wasPlaying = PauseForPrompt();
             string how = UseRecycleBin ? "It will be moved to the Recycle Bin" : "It will be deleted permanently";
-            bool confirmed = await _dialogs.ConfirmAsync(
+            bool confirmed = await ConfirmAsync(
                 "Delete this track?", $"{how}, and the next track will play.", path, "Delete track");
 
             if (!confirmed)
@@ -725,7 +748,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
         try
         {
-            _player.DeleteCurrentTrack(UseRecycleBin);
+            _player.DeleteCurrentTrack(path, UseRecycleBin);
         }
         catch (Exception ex)
         {
@@ -750,7 +773,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
         bool wasPlaying = PauseForPrompt();
         string how = UseRecycleBin ? "It will be moved to the Recycle Bin" : "It will be deleted permanently";
-        bool confirmed = await _dialogs.ConfirmAsync(
+        bool confirmed = await ConfirmAsync(
             "Delete this entire folder?",
             $"It contains {preview.FileCount} file(s) in total ({preview.TrackCount} tracks, " +
             $"{preview.TotalBytes / 1048576.0:0.0} MB), including any subfolders. " +
@@ -766,7 +789,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
         try
         {
-            _player.DeleteCurrentDirectory(UseRecycleBin);
+            _player.DeleteCurrentDirectory(preview.FolderPath, UseRecycleBin);
         }
         catch (Exception ex)
         {
