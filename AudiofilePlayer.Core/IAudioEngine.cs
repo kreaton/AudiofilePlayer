@@ -19,6 +19,12 @@ internal interface IAudioEngine : IDisposable
     /// </summary>
     event Action<Exception?>? OutputFailed;
 
+    /// <summary>
+    /// Raised on the audio thread when a <see cref="Pause"/> with a fade has become silent (marshal to the UI
+    /// thread, and call <see cref="FinishPause"/> there).
+    /// </summary>
+    event Action? PauseFaded;
+
     /// <summary>False before the first track, and after the output failed until it has been opened again.</summary>
     bool IsOutputOpen { get; }
 
@@ -40,10 +46,18 @@ internal interface IAudioEngine : IDisposable
     /// </summary>
     void Play(string path, double transitionSeconds, double leadSeconds);
 
-    void Pause();
+    /// <summary>Pauses, after fading out over this many seconds. The track plays on until it is silent.</summary>
+    void Pause(double fadeSeconds);
 
-    /// <summary>Continues after <see cref="Pause"/> or a failed output. Throws <see cref="SoundDeviceException"/> if there is no working sound device.</summary>
-    void Resume();
+    /// <summary>Pauses the output after a fade, unless the track has been resumed or replaced since.</summary>
+    void FinishPause();
+
+    /// <summary>
+    /// Continues after <see cref="Pause"/> or a failed output. If the pause faded out, the sound fades back in over
+    /// this many seconds, from however quiet it had become. Throws <see cref="SoundDeviceException"/> if there is
+    /// no working sound device.
+    /// </summary>
+    void Resume(double fadeSeconds);
 
     void Seek(TimeSpan to);
 

@@ -153,7 +153,7 @@ public sealed class AudioEngineOutputTests : IDisposable
     {
         using var engine = new AudioEngine(() => throw new MmException(MmResult.BadDeviceId, "waveOutOpen"));
         engine.SetVolume(0.5);
-        engine.Pause();
+        engine.Pause(0);
         Assert.False(engine.IsOutputOpen);
     }
 
@@ -193,7 +193,7 @@ public sealed class AudioEngineOutputTests : IDisposable
         Assert.Equal([error], failures);
         Assert.False(_engine.IsOutputOpen);
 
-        _engine.Resume();
+        _engine.Resume(0);
         Assert.True(_engine.IsOutputOpen);
         Assert.Equal(2, _outputs.Count);
         Assert.True(_outputs[0].Disposed);
@@ -205,10 +205,10 @@ public sealed class AudioEngineOutputTests : IDisposable
     public void A_device_that_went_away_while_paused_is_opened_again()
     {
         _engine.Play(Track(), 0, 0);
-        _engine.Pause();
+        _engine.Pause(0);
         _outputs[0].Gone = true;
 
-        _engine.Resume();
+        _engine.Resume(0);
 
         Assert.True(_engine.IsOutputOpen);
         Assert.Equal(2, _outputs.Count);
@@ -219,8 +219,8 @@ public sealed class AudioEngineOutputTests : IDisposable
     {
         _engine.Play(Track(), 0, 0);
         _outputs[0].Gone = true;
-        _engine.Pause();
-        _engine.Resume();
+        _engine.Pause(0);
+        _engine.Resume(0);
         _outputs[1].Gone = true;
 
         _engine.Dispose();
@@ -236,63 +236,5 @@ public sealed class AudioEngineOutputTests : IDisposable
         _engine.Play(Track(), 0, 0);
         _engine.Dispose();
         Assert.False(failed);
-    }
-
-    /// <summary>Behaves like NAudio's WaveOut, without a sound card.</summary>
-    private sealed class FakeOutput : IWavePlayer
-    {
-        public bool HasDevice { get; init; }
-
-        /// <summary>The device was unplugged: every call to it fails.</summary>
-        public bool Gone { get; set; }
-
-        public bool Disposed { get; private set; }
-        public PlaybackState PlaybackState { get; private set; }
-        public float Volume { get; set; } = 1;
-        public WaveFormat OutputWaveFormat { get; private set; } = new();
-        public event EventHandler<StoppedEventArgs>? PlaybackStopped;
-
-        public void Init(IWaveProvider waveProvider)
-        {
-            if (!HasDevice) throw new MmException(MmResult.BadDeviceId, "waveOutOpen");
-            OutputWaveFormat = waveProvider.WaveFormat;
-        }
-
-        public void Play()
-        {
-            ThrowIfGone();
-            PlaybackState = PlaybackState.Playing;
-        }
-
-        public void Pause()
-        {
-            ThrowIfGone();
-            PlaybackState = PlaybackState.Paused;
-        }
-
-        public void Stop()
-        {
-            if (PlaybackState == PlaybackState.Stopped) return;
-            PlaybackState = PlaybackState.Stopped;
-            ThrowIfGone();
-            PlaybackStopped?.Invoke(this, new StoppedEventArgs());
-        }
-
-        public void Fail(Exception error)
-        {
-            PlaybackState = PlaybackState.Stopped;
-            PlaybackStopped?.Invoke(this, new StoppedEventArgs(error));
-        }
-
-        public void Dispose()
-        {
-            Stop();
-            Disposed = true;
-        }
-
-        private void ThrowIfGone()
-        {
-            if (Gone) throw new MmException(MmResult.InvalidHandle, "waveOut");
-        }
     }
 }

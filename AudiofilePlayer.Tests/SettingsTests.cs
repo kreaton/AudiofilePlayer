@@ -132,10 +132,11 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     public void Values_out_of_range_are_corrected()
     {
-        File.WriteAllText(_temp.AddFile(@"App\settings.json"), """{ "Volume": 500, "CrossfadeSeconds": 0 }""");
+        File.WriteAllText(_temp.AddFile(@"App\settings.json"), """{ "Volume": 500, "CrossfadeSeconds": 0, "PauseFadeSeconds": 99 }""");
 
         Assert.Equal(100, Open().Volume);
         Assert.Equal(1, Open().CrossfadeSeconds);
+        Assert.Equal(5, Open().PauseFadeSeconds);
     }
 
     [Fact]

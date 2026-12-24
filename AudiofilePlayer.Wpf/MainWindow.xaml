@@ -285,7 +285,8 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
                             <ToggleButton Style="{StaticResource ChipToggle}" IsChecked="{Binding Shuffle, Mode=TwoWay}"
                                           ToolTip="Play every track once in random order before any track repeats (S)">
                                 <StackPanel Orientation="Horizontal">
@@ -304,6 +305,16 @@
                                     IsEnabled="{Binding CrossfadeEnabled}"/>
                             <TextBlock Text="{Binding CrossfadeSeconds, StringFormat={}{0:0} s}" Width="30" Margin="8,0,0,0"
                                        VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="14,8,0,0" Background="Transparent"
+                                    ToolTip="Fade the sound out when you pause and back in when you resume, over this many seconds. 0 turns fading off.">
+                            <TextBlock Text="Fade on pause / play" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"/>
+                            <ComboBox x:Name="PauseFadeBox" Style="{StaticResource ChipCombo}" Margin="10,0,0,0"
+                                      AutomationProperties.Name="Fade on pause and play, seconds" ItemStringFormat="{}{0} s"
+                                      ItemsSource="{Binding PauseFadeChoices}"
+                                      SelectedItem="{Binding PauseFadeSeconds, Mode=TwoWay}"/>
+                        </StackPanel>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

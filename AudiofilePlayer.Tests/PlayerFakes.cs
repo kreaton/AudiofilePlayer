@@ -10,6 +10,7 @@ internal sealed class SilentEngine : IAudioEngine
 
     public event Action<object>? TrackEnding;
     public event Action<Exception?>? OutputFailed;
+    public event Action? PauseFaded;
 
     /// <summary>False: there is no sound device to open.</summary>
     public bool HasDevice { get; set; } = true;
@@ -35,10 +36,26 @@ internal sealed class SilentEngine : IAudioEngine
         _open = next;
     }
 
-    public void Pause() => IsPaused = true;
+    /// <summary>Paused, or fading out towards it.</summary>
+    public double? PausedWithFade { get; private set; }
 
-    public void Resume()
+    public void Pause(double fadeSeconds)
     {
+        PausedWithFade = fadeSeconds;
+        if (fadeSeconds <= 0) IsPaused = true;
+    }
+
+    public void FinishPause() => IsPaused = true;
+
+    /// <summary>The fade of a pause has become silent.</summary>
+    public void EndPauseFade() => PauseFaded!();
+
+    /// <summary>The fade-in asked for by the last Resume.</summary>
+    public double ResumedWithFade { get; private set; }
+
+    public void Resume(double fadeSeconds)
+    {
+        ResumedWithFade = fadeSeconds;
         OpenOutput();
         IsPaused = false;
     }

@@ -43,11 +43,13 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _shuffle = _settings.Shuffle;
         _crossfadeEnabled = _settings.Crossfade;
         _crossfadeSeconds = _settings.CrossfadeSeconds;
+        _pauseFadeSeconds = _settings.PauseFadeSeconds;
         _volume = _settings.Volume;
         _trackNotifications = _settings.TrackNotifications;
         _deleteWithoutConfirmation = _settings.DeleteTrackWithoutConfirmation;
         _player.Shuffle = _shuffle;
         ApplyCrossfade();
+        _player.PauseFadeSeconds = _pauseFadeSeconds;
         _player.Volume = (int)Math.Round(_volume);
 
         OpenFolderCommand = new RelayCommand(async () => await _loader.PickFolderAsync(), () => !IsBusy);
@@ -356,6 +358,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
     private bool _shuffle, _crossfadeEnabled, _trackNotifications, _deleteWithoutConfirmation;
     private double _crossfadeSeconds, _volume;
+    private int _pauseFadeSeconds;
 
     public bool Shuffle
     {
@@ -373,6 +376,15 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     {
         get => _crossfadeSeconds;
         set { if (Set(ref _crossfadeSeconds, Math.Round(value))) ApplyCrossfade(); }
+    }
+
+    public IReadOnlyList<int> PauseFadeChoices { get; } = [0, 1, 2, 3, 4, 5];
+
+    /// <summary>Pausing fades the sound out and resuming fades it back in, over this many seconds; 0 is at once.</summary>
+    public int PauseFadeSeconds
+    {
+        get => _pauseFadeSeconds;
+        set { if (Set(ref _pauseFadeSeconds, value)) _player.PauseFadeSeconds = value; }
     }
 
     /// <summary>Show a Windows notification when a new track starts while the window is in the background.</summary>
@@ -576,6 +588,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             s.Shuffle = _shuffle;
             s.Crossfade = _crossfadeEnabled;
             s.CrossfadeSeconds = (int)_crossfadeSeconds;
+            s.PauseFadeSeconds = _pauseFadeSeconds;
             s.TrackNotifications = _trackNotifications;
             s.DeleteTrackWithoutConfirmation = _deleteWithoutConfirmation;
         });

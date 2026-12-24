@@ -18,6 +18,9 @@ public sealed class Settings
     public bool Crossfade { get; set; }
     public int CrossfadeSeconds { get; set; } = 4;
 
+    /// <summary>How long the sound fades out on pause and back in on resume, 0 to 5 seconds; 0 is at once.</summary>
+    public int PauseFadeSeconds { get; set; }
+
     /// <summary>Show a Windows notification when a new track starts while the player window is in the background.</summary>
     public bool TrackNotifications { get; set; }
 
@@ -131,6 +134,7 @@ public sealed class Settings
         var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
         s.Volume = Math.Clamp(s.Volume, 0, 100);
         s.CrossfadeSeconds = Math.Clamp(s.CrossfadeSeconds, 1, 18);
+        s.PauseFadeSeconds = Math.Clamp(s.PauseFadeSeconds, 0, 5);
         s.FavoriteFolders ??= [];
         return s;
     }

@@ -89,14 +89,15 @@ If there's no context (for example a console app), it falls back to a plain `Syn
 |---|---|
 | `bool Shuffle` | Random order without repeats: every track plays once before a new random round starts, and a new round never begins with the track that just played. Switching it on or off keeps the current track current. Raises `StateChanged`. |
 | `double CrossfadeSeconds` | Length of the crossfade between tracks, clamped to 0–30. `0` means no crossfade. When a track ends by itself, the full length is used. When you skip with `Next`/`Previous`, it's capped at 2 seconds so skipping feels responsive. For tracks shorter than twice the crossfade, it shrinks to half the track length. |
+| `double PauseFadeSeconds` | How long pausing fades out and resuming fades back in, clamped to 0–30. `0` (the default) means no fade. The track continues from where it became silent. |
 | `int Volume` | 0–100 (default 80). Applied on a squared curve, so the steps sound more even than a linear curve would. |
 #### Loading and transport
 
 | Method | Description |
 |---|---|
 | `Task LoadFolderAsync(string folder, bool play, string? startTrack = null)` | Scans `folder` and all its subfolders for audio files on a worker thread, then replaces the playlist. Tracks are sorted by folder, then file name. Stops current playback first, and starts the first track if `play` is `true`. If `startTrack` is one of the tracks found, it becomes the current track instead of the first. Await it on the UI thread. |
-| `void Play()` | Resumes when paused. When stopped, starts the current track. |
-| `void Pause()` | Pauses. If the track ends while paused, playback continues with the next track on `Play()`. |
+| `void Play()` | Resumes when paused, fading in if `PauseFadeSeconds` is set. When stopped, starts the current track. |
+| `void Pause()` | Pauses, fading out if `PauseFadeSeconds` is set. `State` is `Paused` right away. If the track ends while paused, playback continues with the next track on `Play()`. |
 | `void Next()` | Goes to the next track. In order mode it wraps around at the end; in shuffle mode a new round starts. |
 | `void Previous()` | If more than 3 seconds of the track have played, restarts it. Otherwise goes to the previous track. In order mode it wraps to the last track. In shuffle mode it stays on the first track of the round. |
 | `void Seek(TimeSpan position)` | Jumps within the current track. Ignored when stopped. |
@@ -220,6 +221,7 @@ One search result. Tags that are missing, or haven't been read yet, are empty st
 | `bool Shuffle` | Default `false`. |
 | `bool Crossfade` | Whether crossfading is on, default `false`. |
 | `int CrossfadeSeconds` | Crossfade length used when it's on: 1–18, default 4. |
+| `int PauseFadeSeconds` | Fade on pause and resume: 0–5, default 0 (off). |
 | `bool TrackNotifications` | Show a notification when a new track starts while the player is in the background, default `false`. |
 | `bool DeleteTrackWithoutConfirmation` | Delete the current track without asking first, default `false`. Deleting a folder always asks. |
 | `List<string> FavoriteFolders` | Folders starred as favorites, as full paths without a trailing separator, in the order they were added. Never `null` after `Load`. Change it with `SetFavorite`. A folder that no longer exists stays in the list until it's removed. |
@@ -236,6 +238,7 @@ var settings = Settings.Load();
 player.Volume = settings.Volume;
 player.Shuffle = settings.Shuffle;
 player.CrossfadeSeconds = settings.Crossfade ? settings.CrossfadeSeconds : 0;
+player.PauseFadeSeconds = settings.PauseFadeSeconds;
 if (settings.Folder is { } f && Directory.Exists(f)) await player.LoadFolderAsync(f, play: false);
 
 // on exit
@@ -251,5 +254,5 @@ settings.Update(s =>
 These types are `internal`. They're described here to help you work on the library, not to be called directly.
 
 - **`Playlist`**: the sorted track list plus the play order. In shuffle mode the order is a random permutation (Fisher–Yates) that's rebuilt after each full round. It also removes deleted tracks or folders and picks the next track after a removal.
-- **`AudioEngine`**: the audio pipeline: voices → `MixingSampleProvider` → master `VolumeSampleProvider` → `WaveOut`. The output runs all the time and plays silence when nothing is playing, so pausing and resuming are instant. Starting a track while another is playing fades the old one out while the new one fades in. `TrackEnding` is raised on the audio thread, `CrossfadeSeconds` before the end of the current track. `MusicPlayer` posts it on to the UI thread.
+- **`AudioEngine`**: the audio pipeline: voices → `MixingSampleProvider` → master `VolumeSampleProvider` → `WaveOut`. The output runs all the time and plays silence when nothing is playing, so pausing and resuming are instant. A `PauseFade` between the mixer and the master volume fades everything out before a pause and back in after it. Starting a track while another is playing fades the old one out while the new one fades in. `TrackEnding` is raised on the audio thread, `CrossfadeSeconds` before the end of the current track. `MusicPlayer` posts it on to the UI thread.
 - **`Voice`**: one playing track. It decodes the file with `AudioFileReader` and converts it to 44.1 kHz stereo float. It applies a fade-in/fade-out envelope per frame and removes itself from the mixer once it has faded out. Files with more than two channels are mixed down to stereo first.

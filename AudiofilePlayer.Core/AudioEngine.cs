@@ -92,6 +92,12 @@ internal sealed class Voice : ISampleProvider, IDisposable
         }
     }
 
+    /// <summary>Lowers the volume this voice is at now, for one that is about to fade out.</summary>
+    public void ScaleGain(float factor)
+    {
+        lock (_lock) { _gain *= factor; }
+    }
+
     /// <summary>Fades to silence, after which the voice ends itself and is removed from the mixer.</summary>
     public void FadeOutAndEnd(double seconds)
     {
@@ -150,6 +156,89 @@ internal sealed class Voice : ISampleProvider, IDisposable
             _disposed = true;
             _reader.Dispose();
         }
+    }
+}
+
+/// <summary>
+/// Fades everything that is playing out before a pause and back in after it. Once silent it reads nothing more, so
+/// the tracks stay where they are.
+/// </summary>
+internal sealed class PauseFade(ISampleProvider source) : ISampleProvider
+{
+    private readonly object _lock = new();
+    private float _gain = 1f, _step;      // _step < 0: fading out or silent
+    private bool _silent;
+
+    /// <summary>Raised on the audio thread when a fade-out has reached silence.</summary>
+    public event Action? Silent;
+
+    public WaveFormat WaveFormat => source.WaveFormat;
+
+    public bool IsSilent
+    {
+        get { lock (_lock) { return _silent; } }
+    }
+
+    public void FadeOut(double seconds)
+    {
+        lock (_lock) { _step = -Step(seconds); }
+    }
+
+    /// <summary>Undoes a fade-out, from however far it got. Does nothing if there was none.</summary>
+    public void FadeIn(double seconds)
+    {
+        lock (_lock)
+        {
+            if (_step >= 0) return;
+            _step = Step(seconds);
+            _silent = false;
+        }
+    }
+
+    /// <summary>
+    /// Back to full volume at once, for a new track. During or after a fade-out, <paramref name="handOver"/> gets the
+    /// volume it had reached, so what was playing can continue from there.
+    /// </summary>
+    public void Reset(Action<float> handOver)
+    {
+        lock (_lock)
+        {
+            if (_step >= 0) return;
+            handOver(_gain);
+            _gain = 1f;
+            _step = 0;
+            _silent = false;
+        }
+    }
+
+    private float Step(double seconds) => 1f / (float)Math.Max(1.0, seconds * WaveFormat.SampleRate);
+
+    public int Read(Span<float> buffer)
+    {
+        int read;
+        lock (_lock)
+        {
+            if (_silent)
+            {
+                buffer.Clear();
+                return buffer.Length;
+            }
+
+            read = source.Read(buffer);
+            if (_step == 0) return read;
+
+            for (int i = 0; i < read; i += 2)   // one stereo frame at a time
+            {
+                _gain = Math.Clamp(_gain + _step, 0f, 1f);
+                buffer[i] *= _gain;
+                if (i + 1 < read) buffer[i + 1] *= _gain;
+            }
+            if (_gain >= 1f && _step > 0) _step = 0;
+            _silent = _gain <= 0f;
+            if (!_silent) return read;
+        }
+        Silent?.Invoke();
+        return read;
     }
 }
 
@@ -219,7 +308,7 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
 }
 
 /// <summary>
-/// Plays voices through the sound card: voices -> mixer -> master volume -> WaveOut.
+/// Plays voices through the sound card: voices -> mixer -> pause fade -> master volume -> WaveOut.
 /// The output is opened for the first track and then runs continuously (silence when nothing plays), so
 /// pause/resume is trivial. If the sound device goes away, it is opened again by the next Play or Resume.
 /// Call it on one thread; only the events come from others.
@@ -231,6 +320,7 @@ internal sealed class AudioEngine : IAudioEngine
     private readonly Func<IWavePlayer> _createOutput;
     private IWavePlayer? _out;
     private readonly MixingSampleProvider _mixer;
+    private readonly PauseFade _pauseFade;
     private readonly VolumeSampleProvider _master;
     private readonly object _lock = new();
     private readonly List<Voice> _voices = new();
@@ -238,6 +328,12 @@ internal sealed class AudioEngine : IAudioEngine
 
     public event Action<object>? TrackEnding;
     public event Action<Exception?>? OutputFailed;
+
+    public event Action? PauseFaded
+    {
+        add => _pauseFade.Silent += value;
+        remove => _pauseFade.Silent -= value;
+    }
 
     public AudioEngine() : this(() => new WaveOut { BufferMilliseconds = 60 })
     {
@@ -249,7 +345,8 @@ internal sealed class AudioEngine : IAudioEngine
         _createOutput = createOutput;
         _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2)) { ReadFully = true };
         _mixer.MixerInputEnded += OnMixerInputEnded;
-        _master = new VolumeSampleProvider(_mixer);
+        _pauseFade = new PauseFade(_mixer);
+        _master = new VolumeSampleProvider(_pauseFade);
     }
 
     public bool IsOutputOpen => _out is { } o && o.PlaybackState != PlaybackState.Stopped;
@@ -272,6 +369,7 @@ internal sealed class AudioEngine : IAudioEngine
 
         v.SetLead(leadSeconds);
         v.Ending += OnVoiceEnding;
+        ResetPauseFade();
 
         var old = Volatile.Read(ref _current);
         Volatile.Write(ref _current, v);
@@ -286,14 +384,35 @@ internal sealed class AudioEngine : IAudioEngine
         _mixer.AddMixerInput(v);
     }
 
-    public void Pause()
+    public void Pause(double fadeSeconds)
+    {
+        if (fadeSeconds > 0 && IsOutputOpen) _pauseFade.FadeOut(fadeSeconds);
+        else PauseOutput();
+    }
+
+    public void FinishPause()
+    {
+        if (_pauseFade.IsSilent && IsOutputOpen) PauseOutput();
+    }
+
+    private void PauseOutput()
     {
         try { _out?.Pause(); }
         catch (MmException) { CloseOutput(); }      // the device is gone; Resume opens it again
     }
 
-    public void Resume()
+    /// <summary>Ends a pause fade for good; what is still playing keeps the volume it had faded to.</summary>
+    private void ResetPauseFade() => _pauseFade.Reset(reached =>
     {
+        lock (_lock)
+        {
+            foreach (var v in _voices) v.ScaleGain(reached);
+        }
+    });
+
+    public void Resume(double fadeSeconds)
+    {
+        _pauseFade.FadeIn(fadeSeconds);
         if (_out?.PlaybackState == PlaybackState.Paused)
         {
             try { _out.Play(); }
@@ -348,6 +467,7 @@ internal sealed class AudioEngine : IAudioEngine
         }
         _mixer.RemoveAllMixerInputs();
         foreach (var v in toDispose) v.Dispose();
+        ResetPauseFade();
     }
 
     private void OnVoiceEnding(Voice v)

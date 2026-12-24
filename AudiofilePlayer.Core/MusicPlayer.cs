@@ -37,7 +37,7 @@ public sealed class MusicPlayer : IDisposable
     private bool _playlistModified;
     private string? _infoPath;
     private TrackInfo? _info;
-    private double _crossfadeSeconds;
+    private double _crossfadeSeconds, _pauseFadeSeconds;
     private int _volume = 80;
     private bool _advanceWhenResumed;   // the track ended while paused
     private bool _disposed;
@@ -59,6 +59,7 @@ public sealed class MusicPlayer : IDisposable
         _context = SynchronizationContext.Current ?? new SynchronizationContext();
         _engine.TrackEnding += track => _context.Post(_ => OnTrackEnding(track), null);
         _engine.OutputFailed += error => _context.Post(_ => OnOutputFailed(error), null);
+        _engine.PauseFaded += () => _context.Post(_ => OnPauseFaded(), null);
         ApplyVolume();
     }
 
@@ -131,6 +132,17 @@ public sealed class MusicPlayer : IDisposable
     {
         get => _crossfadeSeconds;
         set => _crossfadeSeconds = Math.Clamp(value, 0, 30);
+    }
+
+    /// <summary>
+    /// How long <see cref="Pause"/> takes to fade the sound out, and <see cref="Play"/> to fade it back in, in
+    /// seconds; 0 does both at once. <see cref="State"/> is Paused from the start of the fade-out, and the track
+    /// continues from where it became silent.
+    /// </summary>
+    public double PauseFadeSeconds
+    {
+        get => _pauseFadeSeconds;
+        set => _pauseFadeSeconds = Math.Clamp(value, 0, 30);
     }
 
     /// <summary>0..100. Applied on a squared curve, which feels more even to the ear than a linear one.</summary>
@@ -312,11 +324,12 @@ public sealed class MusicPlayer : IDisposable
         else if (_state == PlayerState.Stopped && _playlist.Current is { } current) StartTrack(current, automatic: false);
     }
 
+    /// <summary>Pauses, fading out first if <see cref="PauseFadeSeconds"/> is set.</summary>
     public void Pause()
     {
         ThrowIfDisposed();
         if (_state != PlayerState.Playing) return;
-        _engine.Pause();
+        _engine.Pause(_pauseFadeSeconds);
         _state = PlayerState.Paused;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -531,21 +544,20 @@ public sealed class MusicPlayer : IDisposable
 
     private void Resume()
     {
-        if (_advanceWhenResumed)
-        {
-            // The track reached its end while paused: carry on with the next one.
-            StartTrack(_playlist.MoveNext(), automatic: true);
-            return;
-        }
-
         bool reopening = !_engine.IsOutputOpen;
         try
         {
-            _engine.Resume();
+            _engine.Resume(_pauseFadeSeconds);
         }
         catch (SoundDeviceException)
         {
             Notice?.Invoke(this, NoSoundNotice);     // still paused, so Play tries again from the same place
+            return;
+        }
+        if (_advanceWhenResumed)
+        {
+            // The track reached its end while pausing: carry on with the next one.
+            StartTrack(_playlist.MoveNext(), automatic: true);
             return;
         }
         _state = PlayerState.Playing;
@@ -562,6 +574,11 @@ public sealed class MusicPlayer : IDisposable
         Notice?.Invoke(this, error is null or NAudio.MmException
             ? "The sound device stopped working. Press Play to try again"
             : "Playback stopped: " + error.Message);
+    }
+
+    private void OnPauseFaded()
+    {
+        if (!_disposed && _state == PlayerState.Paused) _engine.FinishPause();
     }
 
     private void OnTrackEnding(object track)
@@ -591,7 +608,7 @@ public sealed class MusicPlayer : IDisposable
                 double fade = _crossfadeSeconds;
                 double transition = automatic ? fade : Math.Min(fade, ManualFadeSeconds);
                 _engine.Play(path, transition, fade);
-                _engine.Resume();
+                _engine.Resume(0);
                 started = true;
             }
             catch (SoundDeviceException)

@@ -350,7 +350,7 @@ internal partial class MainWindow : Window, IDialogService
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (Cards.Current is { } card) card.HandleKey(e);      // no shortcuts underneath a card
-        else HandleShortcut(e);
+        else if (!PauseFadeBox.IsDropDownOpen) HandleShortcut(e);     // the open list needs the arrows, Enter and Esc
     }
 
     /// <summary>
