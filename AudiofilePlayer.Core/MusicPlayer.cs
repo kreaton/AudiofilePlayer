@@ -24,6 +24,8 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>Crossfade length used for manual Next/Previous, capped so skipping stays snappy.</summary>
     private const double ManualFadeSeconds = 2.0;
 
+    private const string NoSoundNotice = "No sound device found. Connect one and press Play";
+
     private readonly IAudioEngine _engine;
     private readonly IFileRemover _files;
     private readonly Playlist _playlist = new();
@@ -56,6 +58,7 @@ public sealed class MusicPlayer : IDisposable
         _files = files;
         _context = SynchronizationContext.Current ?? new SynchronizationContext();
         _engine.TrackEnding += track => _context.Post(_ => OnTrackEnding(track), null);
+        _engine.OutputFailed += error => _context.Post(_ => OnOutputFailed(error), null);
         ApplyVolume();
     }
 
@@ -534,9 +537,31 @@ public sealed class MusicPlayer : IDisposable
             StartTrack(_playlist.MoveNext(), automatic: true);
             return;
         }
-        _engine.Resume();
+
+        bool reopening = !_engine.IsOutputOpen;
+        try
+        {
+            _engine.Resume();
+        }
+        catch (SoundDeviceException)
+        {
+            Notice?.Invoke(this, NoSoundNotice);     // still paused, so Play tries again from the same place
+            return;
+        }
         _state = PlayerState.Playing;
         StateChanged?.Invoke(this, EventArgs.Empty);
+        if (reopening) Notice?.Invoke(this, "Sound is back");
+    }
+
+    /// <summary>The sound output stopped by itself: pause, so the track can continue from here once it works again.</summary>
+    private void OnOutputFailed(Exception? error)
+    {
+        if (_disposed || _state != PlayerState.Playing || _engine.IsOutputOpen) return;   // stale: already opened again
+        _state = PlayerState.Paused;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        Notice?.Invoke(this, error is null or NAudio.MmException
+            ? "The sound device stopped working. Press Play to try again"
+            : "Playback stopped: " + error.Message);
     }
 
     private void OnTrackEnding(object track)
@@ -547,7 +572,10 @@ public sealed class MusicPlayer : IDisposable
         StartTrack(_playlist.MoveNext(), automatic: true);
     }
 
-    /// <summary>Plays the given track (skipping unreadable files) and raises the change events.</summary>
+    /// <summary>
+    /// Plays the given track (skipping unreadable files) and raises the change events. Without a sound device it
+    /// stays on the track, stopped.
+    /// </summary>
     private void StartTrack(string? path, bool automatic, string? notice = null)
     {
         var notes = new List<string>();
@@ -565,6 +593,11 @@ public sealed class MusicPlayer : IDisposable
                 _engine.Play(path, transition, fade);
                 _engine.Resume();
                 started = true;
+            }
+            catch (SoundDeviceException)
+            {
+                notes.Add(NoSoundNotice);
+                break;
             }
             catch (Exception)
             {

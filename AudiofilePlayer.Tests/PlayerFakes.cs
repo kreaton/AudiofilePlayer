@@ -9,6 +9,12 @@ internal sealed class SilentEngine : IAudioEngine
     private FileStream? _open;
 
     public event Action<object>? TrackEnding;
+    public event Action<Exception?>? OutputFailed;
+
+    /// <summary>False: there is no sound device to open.</summary>
+    public bool HasDevice { get; set; } = true;
+
+    public bool IsOutputOpen { get; private set; }
 
     /// <summary>File names that fail to play, like a file that can't be decoded.</summary>
     public HashSet<string> Unreadable { get; } = [];
@@ -22,6 +28,7 @@ internal sealed class SilentEngine : IAudioEngine
 
     public void Play(string path, double transitionSeconds, double leadSeconds)
     {
+        OpenOutput();
         if (Unreadable.Contains(Path.GetFileName(path))) throw new InvalidDataException("Can't decode " + path);
         var next = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         _open?.Dispose();
@@ -29,7 +36,26 @@ internal sealed class SilentEngine : IAudioEngine
     }
 
     public void Pause() => IsPaused = true;
-    public void Resume() => IsPaused = false;
+
+    public void Resume()
+    {
+        OpenOutput();
+        IsPaused = false;
+    }
+
+    private void OpenOutput()
+    {
+        if (!HasDevice) throw new SoundDeviceException(new InvalidOperationException("No device"));
+        IsOutputOpen = true;
+    }
+
+    /// <summary>The sound device stops working while the output is open.</summary>
+    public void FailOutput(Exception? error = null)
+    {
+        IsOutputOpen = false;
+        OutputFailed!(error);
+    }
+
     public void Seek(TimeSpan to) { }
 
     public void Stop()

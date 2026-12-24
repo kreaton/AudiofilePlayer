@@ -48,6 +48,7 @@ You can also drop a folder on the window. Next time you start the player, it ope
 ### Listening
 
 - **Plays common music formats:** MP3, M4A/AAC, WMA, FLAC, WAV and AIFF. OGG and Opus work too if Windows can decode them; if not, install the free Web Media Extensions from the Microsoft Store. Files that can't be played are skipped. Surround sound is mixed down to stereo.
+- **Copes without a sound device:** If no speakers or headphones are connected, the player says so and waits. If they stop working during a song, it pauses, and Play continues from the same place once they're back.
 - **Shuffle:** every track plays once, in random order, before any track repeats.
 - **Crossfade:** blends the end of one track into the start of the next, over 1 to 18 seconds.
 - **Track details:** shows the title, artist, album and cover art, and the window takes its accent color from the cover.
@@ -191,7 +192,7 @@ In JSON, each `\` in a path must be written twice (`\\`), or you can use `/` ins
 |---|---|
 | `AudiofilePlayer.Core` | The UI-independent player: audio engine with crossfading, playlist and shuffle, tag reading and settings. See its [API reference](AudiofilePlayer.Core/README.md). |
 | `AudiofilePlayer.Wpf` | WPF front end with the Fluent theme (`AudiofilePlayer.exe`). |
-| `AudiofilePlayer.Tests` | xUnit tests for the playlist logic, playlist files, search matching, settings and what deleting removes. Run them with `dotnet test`. |
+| `AudiofilePlayer.Tests` | xUnit tests for the playlist logic, playlist files, search matching, settings, what deleting removes and missing sound devices. Run them with `dotnet test`. |
 
 The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
 
