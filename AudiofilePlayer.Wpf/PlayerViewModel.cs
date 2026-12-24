@@ -406,23 +406,12 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>A folder is open, so it can be starred.</summary>
     public bool HasFolder { get => _hasFolder; private set => Set(ref _hasFolder, value); }
 
-    private static string NormalizeFolder(string path)
-    {
-        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
-        catch { return path; }
-    }
-
-    private int FavoriteIndex(string path)
-    {
-        string folder = NormalizeFolder(path);
-        return _settings.FavoriteFolders.FindIndex(f => string.Equals(NormalizeFolder(f), folder, StringComparison.OrdinalIgnoreCase));
-    }
-
     private void RefreshFavorite()
     {
+        _settings.ReloadFavorites();      // another open player may have changed them
         string? folder = _player.LibraryFolder;
         HasFolder = folder != null;
-        IsFavorite = folder != null && FavoriteIndex(folder) >= 0;
+        IsFavorite = folder != null && _settings.IsFavorite(folder);
     }
 
     /// <summary>Stars the opened folder, or un-stars it if it already is a favorite.</summary>
@@ -431,20 +420,20 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         string? folder = _player.LibraryFolder;
         if (folder == null) return;
 
-        int index = FavoriteIndex(folder);
-        if (index >= 0) _settings.FavoriteFolders.RemoveAt(index);
-        else _settings.FavoriteFolders.Add(NormalizeFolder(folder));
-        _settings.Save();
+        _settings.SetFavorite(folder, !IsFavorite);      // what the star on screen promises
         RefreshFavorite();
     }
 
     /// <summary>The favorites, sorted by name, each marked with whether it can be opened right now.</summary>
-    public IReadOnlyList<FavoriteFolder> GetFavorites() =>
-        _settings.FavoriteFolders
+    public IReadOnlyList<FavoriteFolder> GetFavorites()
+    {
+        RefreshFavorite();
+        return _settings.FavoriteFolders
             .Select(f => new FavoriteFolder(f, FolderName(f), Directory.Exists(f)))
             .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(f => f.Path, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
 
     private static string FolderName(string path)
     {
@@ -455,10 +444,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
     public void RemoveFavorite(string path)
     {
-        int index = FavoriteIndex(path);
-        if (index < 0) return;
-        _settings.FavoriteFolders.RemoveAt(index);
-        _settings.Save();
+        _settings.SetFavorite(path, false);
         RefreshFavorite();
     }
 
@@ -802,15 +788,17 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         _timer.Stop();
-        _settings.Folder = _player.LibraryFolder ?? _settings.Folder;     // a playlist keeps the last folder for later
-        _settings.PlaylistFile = _player.PlaylistFilePath;
-        _settings.Volume = (int)Math.Round(_volume);
-        _settings.Shuffle = _shuffle;
-        _settings.Crossfade = _crossfadeEnabled;
-        _settings.CrossfadeSeconds = (int)_crossfadeSeconds;
-        _settings.TrackNotifications = _trackNotifications;
-        _settings.DeleteTrackWithoutConfirmation = _deleteWithoutConfirmation;
-        _settings.Save();
+        _settings.Update(s =>      // not the favorites: those are saved when they change
+        {
+            s.Folder = _player.LibraryFolder ?? s.Folder;     // a playlist keeps the last folder for later
+            s.PlaylistFile = _player.PlaylistFilePath;
+            s.Volume = (int)Math.Round(_volume);
+            s.Shuffle = _shuffle;
+            s.Crossfade = _crossfadeEnabled;
+            s.CrossfadeSeconds = (int)_crossfadeSeconds;
+            s.TrackNotifications = _trackNotifications;
+            s.DeleteTrackWithoutConfirmation = _deleteWithoutConfirmation;
+        });
         _player.Dispose();
     }
 }

@@ -16,9 +16,9 @@ public sealed record TrackSummary(string FilePath, string Title, string Artist, 
         : Album.Length > 0 ? Album
         : Path.GetFileName(Path.GetDirectoryName(FilePath)) ?? "";
 
-    // Folded title, artist, album and file name, in that order, separated by '\n'.
-    private string? _searchKey;
-    private string SearchKey => _searchKey ??=
+    // Folded title, artist, album and file name, in that order, separated by '\n'. Made up front, not on first use:
+    // it is part of the record's equality, which must not change while the track is in a list on screen.
+    private string SearchKey { get; } =
         string.Join('\n', Fold(Title), Fold(Artist), Fold(Album), Fold(Path.GetFileNameWithoutExtension(FilePath)));
 
     /// <summary>A summary from the file name alone, used until the tags have been read.</summary>

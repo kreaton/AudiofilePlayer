@@ -24,7 +24,10 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>Crossfade length used for manual Next/Previous, capped so skipping stays snappy.</summary>
     private const double ManualFadeSeconds = 2.0;
 
-    private readonly AudioEngine _engine = new();
+    private const string NoSoundNotice = "No sound device found. Connect one and press Play";
+
+    private readonly IAudioEngine _engine;
+    private readonly IFileRemover _files;
     private readonly Playlist _playlist = new();
     private readonly SynchronizationContext _context;
 
@@ -44,10 +47,18 @@ public sealed class MusicPlayer : IDisposable
     private bool _searchIndexReady = true;
     private readonly object _fileLock = new();   // the indexer must not hold a file open while it is being deleted
 
-    public MusicPlayer()
+    public MusicPlayer() : this(new AudioEngine(), new FileRemover())
     {
+    }
+
+    /// <summary>For tests, which play without a sound card.</summary>
+    internal MusicPlayer(IAudioEngine engine, IFileRemover files)
+    {
+        _engine = engine;
+        _files = files;
         _context = SynchronizationContext.Current ?? new SynchronizationContext();
-        _engine.TrackEnding += v => _context.Post(_ => OnTrackEnding(v), null);
+        _engine.TrackEnding += track => _context.Post(_ => OnTrackEnding(track), null);
+        _engine.OutputFailed += error => _context.Post(_ => OnOutputFailed(error), null);
         ApplyVolume();
     }
 
@@ -429,7 +440,7 @@ public sealed class MusicPlayer : IDisposable
         ReleaseFiles();                       // Windows will not delete a file that is still open
         try
         {
-            lock (_fileLock) { DeleteFile(path, useRecycleBin); }
+            lock (_fileLock) { _files.DeleteFile(path, useRecycleBin); }
         }
         catch
         {
@@ -504,7 +515,7 @@ public sealed class MusicPlayer : IDisposable
         ReleaseFiles();
         try
         {
-            lock (_fileLock) { DeleteDirectory(dir, useRecycleBin); }
+            lock (_fileLock) { _files.DeleteDirectory(dir, useRecycleBin); }
         }
         catch
         {
@@ -526,20 +537,45 @@ public sealed class MusicPlayer : IDisposable
             StartTrack(_playlist.MoveNext(), automatic: true);
             return;
         }
-        _engine.Resume();
+
+        bool reopening = !_engine.IsOutputOpen;
+        try
+        {
+            _engine.Resume();
+        }
+        catch (SoundDeviceException)
+        {
+            Notice?.Invoke(this, NoSoundNotice);     // still paused, so Play tries again from the same place
+            return;
+        }
         _state = PlayerState.Playing;
         StateChanged?.Invoke(this, EventArgs.Empty);
+        if (reopening) Notice?.Invoke(this, "Sound is back");
     }
 
-    private void OnTrackEnding(Voice v)
+    /// <summary>The sound output stopped by itself: pause, so the track can continue from here once it works again.</summary>
+    private void OnOutputFailed(Exception? error)
     {
-        if (_disposed || !ReferenceEquals(v, _engine.Current)) return;   // stale: the user already skipped
+        if (_disposed || _state != PlayerState.Playing || _engine.IsOutputOpen) return;   // stale: already opened again
+        _state = PlayerState.Paused;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        Notice?.Invoke(this, error is null or NAudio.MmException
+            ? "The sound device stopped working. Press Play to try again"
+            : "Playback stopped: " + error.Message);
+    }
+
+    private void OnTrackEnding(object track)
+    {
+        if (_disposed || !ReferenceEquals(track, _engine.Current)) return;   // stale: the user already skipped
         if (_state == PlayerState.Paused) { _advanceWhenResumed = true; return; }
         if (_state != PlayerState.Playing) return;
         StartTrack(_playlist.MoveNext(), automatic: true);
     }
 
-    /// <summary>Plays the given track (skipping unreadable files) and raises the change events.</summary>
+    /// <summary>
+    /// Plays the given track (skipping unreadable files) and raises the change events. Without a sound device it
+    /// stays on the track, stopped.
+    /// </summary>
     private void StartTrack(string? path, bool automatic, string? notice = null)
     {
         var notes = new List<string>();
@@ -557,6 +593,11 @@ public sealed class MusicPlayer : IDisposable
                 _engine.Play(path, transition, fade);
                 _engine.Resume();
                 started = true;
+            }
+            catch (SoundDeviceException)
+            {
+                notes.Add(NoSoundNotice);
+                break;
             }
             catch (Exception)
             {
@@ -621,26 +662,6 @@ public sealed class MusicPlayer : IDisposable
     }
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-
-    private static void DeleteFile(string path, bool recycle)
-    {
-        if (recycle)
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
-                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-        else
-            File.Delete(path);
-    }
-
-    private static void DeleteDirectory(string path, bool recycle)
-    {
-        if (recycle)
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path,
-                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-        else
-            Directory.Delete(path, recursive: true);
-    }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 

@@ -16,5 +16,21 @@ public sealed class TempFolder : IDisposable
         return path;
     }
 
-    public void Dispose() => Directory.Delete(Root, recursive: true);
+    public void Dispose()
+    {
+        // A player that was just closed may still be reading the tags of one last file in the background.
+        long giveUpAt = Environment.TickCount64 + 5000;
+        while (true)
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+                return;
+            }
+            catch (IOException) when (Environment.TickCount64 < giveUpAt)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
 }

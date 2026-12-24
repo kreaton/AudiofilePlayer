@@ -4,7 +4,8 @@ namespace AudiofilePlayer.Core;
 
 /// <summary>
 /// Remembers the last folder and options between runs (%AppData%\AudiofilePlayer\settings.json).
-/// Shared by every UI, so switching between them keeps your folder, volume and options.
+/// Several players can be open at once and share the file, so it is never simply overwritten: <see cref="Update"/>
+/// changes only what the caller means to change and keeps what another player saved in the meantime.
 /// </summary>
 public sealed class Settings
 {
@@ -23,48 +24,132 @@ public sealed class Settings
     /// <summary>Delete the current track right away, without asking first (folders are always confirmed).</summary>
     public bool DeleteTrackWithoutConfirmation { get; set; }
 
-    /// <summary>Folders starred as favorites, in the order they were added.</summary>
+    /// <summary>Folders starred as favorites, in the order they were added. Change them with <see cref="SetFavorite"/>.</summary>
     public List<string> FavoriteFolders { get; set; } = [];
+
+    // ------------------------------------------------------------------ favorites
+
+    /// <summary>True if the folder is a favorite, however its path is spelled.</summary>
+    public bool IsFavorite(string folder) => FavoriteIndex(folder) >= 0;
+
+    /// <summary>Adds the folder to the favorites or removes it, and saves that at once.</summary>
+    public void SetFavorite(string folder, bool favorite) => Update(s =>
+    {
+        int index = s.FavoriteIndex(folder);
+        if (favorite && index < 0) s.FavoriteFolders.Add(NormalizeFolder(folder));
+        else if (!favorite && index >= 0) s.FavoriteFolders.RemoveAt(index);
+    });
+
+    /// <summary>Picks up favorites that another player added or removed.</summary>
+    public void ReloadFavorites()
+    {
+        try { Retry(() => { if (Read(_path) is { } latest) FavoriteFolders = latest.FavoriteFolders; }); }
+        catch { /* unreadable right now: keep the ones we have */ }
+    }
+
+    private int FavoriteIndex(string folder)
+    {
+        string wanted = NormalizeFolder(folder);
+        return FavoriteFolders.FindIndex(f => string.Equals(NormalizeFolder(f), wanted, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string NormalizeFolder(string path)
+    {
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch { return path; }
+    }
+
+    // ------------------------------------------------------------------ the file
+
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+    private string _path = FilePathIn("AudiofilePlayer");
 
     private static string FilePathIn(string appFolder) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appFolder, "settings.json");
 
-    private static string FilePath => FilePathIn("AudiofilePlayer");
+    /// <summary>Loads the settings; defaults if there are none yet or they are unreadable. Never throws.</summary>
+    public static Settings Load() =>
+        // The second path is where they were kept when the app was called MP3 Player; read until the first save.
+        Load(FilePathIn("AudiofilePlayer"), FilePathIn("Mp3Player"));
 
-    /// <summary>Where the settings were kept when the app was called MP3 Player; read once, until the first save.</summary>
-    private static string LegacyFilePath => FilePathIn("Mp3Player");
-
-    public static Settings Load()
+    internal static Settings Load(string path, string? legacyPath = null)
     {
+        Settings? settings = null;
         try
         {
-            string path = File.Exists(FilePath) ? FilePath : LegacyFilePath;
-            if (File.Exists(path))
-            {
-                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
-                s.Volume = Math.Clamp(s.Volume, 0, 100);
-                s.CrossfadeSeconds = Math.Clamp(s.CrossfadeSeconds, 1, 18);
-                s.FavoriteFolders ??= [];
-                return s;
-            }
+            Retry(() => settings = Read(path) ?? (legacyPath == null ? null : Read(legacyPath)));
         }
         catch
         {
             // Corrupt or unreadable settings: fall back to defaults.
         }
-        return new Settings();
+        settings ??= new Settings();
+        settings._path = path;
+        return settings;
     }
 
-    public void Save()
+    /// <summary>
+    /// Makes a change here and in the file. The file is read again first, so everything the change does not touch
+    /// stays as another player may have saved it; its favorites are picked up here too. Errors are ignored: not
+    /// being able to save settings is not worth bothering the user about.
+    /// </summary>
+    /// <param name="change">Applied to this object and to what is in the file, so it can run more than once.</param>
+    public void Update(Action<Settings> change)
     {
+        change(this);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            Retry(() =>
+            {
+                using FileStream onlyOneAtATime = new(_path + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
+                    FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
+
+                Settings latest;
+                try { latest = Read(_path) ?? this; }
+                catch (JsonException) { latest = this; }       // damaged: what we have in memory is the best copy
+                if (!ReferenceEquals(latest, this)) change(latest);
+
+                // Replaced in one step, so a crash or a full disk never leaves half a file.
+                string temp = _path + ".tmp";
+                File.WriteAllText(temp, JsonSerializer.Serialize(latest, Indented));
+                File.Move(temp, _path, overwrite: true);
+                FavoriteFolders = latest.FavoriteFolders;
+            });
         }
         catch
         {
-            // Not being able to save settings is not worth bothering the user about.
+            // See above.
+        }
+    }
+
+    /// <summary>What is in the file, with every value in its valid range; null if there is no file.</summary>
+    private static Settings? Read(string path)
+    {
+        if (!File.Exists(path)) return null;
+        var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
+        s.Volume = Math.Clamp(s.Volume, 0, 100);
+        s.CrossfadeSeconds = Math.Clamp(s.CrossfadeSeconds, 1, 18);
+        s.FavoriteFolders ??= [];
+        return s;
+    }
+
+    /// <summary>Tries again for up to two seconds while another player (or a virus scanner) has the file open.</summary>
+    private static void Retry(Action action)
+    {
+        long giveUpAt = Environment.TickCount64 + 2000;
+        while (true)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < giveUpAt)
+            {
+                Thread.Sleep(10);
+            }
         }
     }
 }

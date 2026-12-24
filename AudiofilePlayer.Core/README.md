@@ -210,7 +210,7 @@ One search result. Tags that are missing, or haven't been read yet, are empty st
 
 ### `Settings`
 
-`public sealed class Settings`. Remembers options between runs in `%AppData%\AudiofilePlayer\settings.json`. If that file doesn't exist yet, `Load` reads the one from the app's old name, `%AppData%\Mp3Player\settings.json`. All front ends use the same file, so switching between them keeps your settings. The player doesn't read it by itself; the front end loads it and applies it.
+`public sealed class Settings`. Remembers options between runs in `%AppData%\AudiofilePlayer\settings.json`. If that file doesn't exist yet, `Load` reads the one from the app's old name, `%AppData%\Mp3Player\settings.json`. Players that are open at the same time share the file, so it's never simply overwritten: each one changes only its own values in it. The player doesn't read it by itself; the front end loads it and applies it.
 
 | Member | Description |
 |---|---|
@@ -222,9 +222,12 @@ One search result. Tags that are missing, or haven't been read yet, are empty st
 | `int CrossfadeSeconds` | Crossfade length used when it's on: 1–18, default 4. |
 | `bool TrackNotifications` | Show a notification when a new track starts while the player is in the background, default `false`. |
 | `bool DeleteTrackWithoutConfirmation` | Delete the current track without asking first, default `false`. Deleting a folder always asks. |
-| `List<string> FavoriteFolders` | Folders starred as favorites, as full paths without a trailing separator, in the order they were added. Never `null` after `Load`. A folder that no longer exists stays in the list until it's removed. |
+| `List<string> FavoriteFolders` | Folders starred as favorites, as full paths without a trailing separator, in the order they were added. Never `null` after `Load`. Change it with `SetFavorite`. A folder that no longer exists stays in the list until it's removed. |
 | `static Settings Load()` | Loads the file, clamping values to their valid ranges. Returns defaults if the file is missing or corrupt. Never throws. |
-| `void Save()` | Writes the file, creating the folder if needed. Errors are ignored. |
+| `void Update(Action<Settings> change)` | Makes a change to this object and to the file, creating it if needed. The file is read again first, so anything the change doesn't touch stays as another player saved it. `change` can run more than once. Errors are ignored. |
+| `bool IsFavorite(string folder)` | Whether the folder is a favorite, ignoring case and a trailing separator. |
+| `void SetFavorite(string folder, bool favorite)` | Adds or removes a favorite and saves it at once. |
+| `void ReloadFavorites()` | Picks up favorites another player added or removed. |
 
 Typical use:
 
@@ -236,9 +239,11 @@ player.CrossfadeSeconds = settings.Crossfade ? settings.CrossfadeSeconds : 0;
 if (settings.Folder is { } f && Directory.Exists(f)) await player.LoadFolderAsync(f, play: false);
 
 // on exit
-settings.Volume = player.Volume;
-settings.Folder = player.LibraryFolder;
-settings.Save();
+settings.Update(s =>
+{
+    s.Volume = player.Volume;
+    s.Folder = player.LibraryFolder;
+});
 ```
 
 ## Internals

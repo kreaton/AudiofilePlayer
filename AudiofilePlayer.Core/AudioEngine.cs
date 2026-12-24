@@ -1,3 +1,4 @@
+using NAudio;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -219,47 +220,50 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
 
 /// <summary>
 /// Plays voices through the sound card: voices -> mixer -> master volume -> WaveOut.
-/// The output runs continuously (silence when nothing plays) so pause/resume is trivial.
+/// The output is opened for the first track and then runs continuously (silence when nothing plays), so
+/// pause/resume is trivial. If the sound device goes away, it is opened again by the next Play or Resume.
+/// Call it on one thread; only the events come from others.
 /// </summary>
-internal sealed class AudioEngine : IDisposable
+internal sealed class AudioEngine : IAudioEngine
 {
     public const int SampleRate = 44100;
 
-    private readonly WaveOutEvent _out;
+    private readonly Func<IWavePlayer> _createOutput;
+    private IWavePlayer? _out;
     private readonly MixingSampleProvider _mixer;
     private readonly VolumeSampleProvider _master;
     private readonly object _lock = new();
     private readonly List<Voice> _voices = new();
     private Voice? _current;
 
-    /// <summary>Raised on the audio thread when the CURRENT track is about to end (marshal to the UI thread!).</summary>
-    public event Action<Voice>? TrackEnding;
+    public event Action<object>? TrackEnding;
+    public event Action<Exception?>? OutputFailed;
 
-    public AudioEngine()
+    public AudioEngine() : this(() => new WaveOutEvent { DesiredLatency = 120 })
     {
+    }
+
+    /// <summary>For tests, which stand in for a sound device that is missing or fails.</summary>
+    internal AudioEngine(Func<IWavePlayer> createOutput)
+    {
+        _createOutput = createOutput;
         _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2)) { ReadFully = true };
         _mixer.MixerInputEnded += OnMixerInputEnded;
         _master = new VolumeSampleProvider(_mixer);
-        _out = new WaveOutEvent { DesiredLatency = 120 };
-        _out.Init(_master);
-        _out.Play();
     }
 
+    public bool IsOutputOpen => _out is { } o && o.PlaybackState != PlaybackState.Stopped;
+
     public Voice? Current => Volatile.Read(ref _current);
+    object? IAudioEngine.Current => Current;
     public TimeSpan Position => Current?.Position ?? TimeSpan.Zero;
     public TimeSpan Duration => Current?.Duration ?? TimeSpan.Zero;
 
-    /// <summary>0..1 linear gain.</summary>
     public void SetVolume(double volume) => _master.Volume = (float)Math.Clamp(volume, 0.0, 1.0);
 
-    /// <summary>
-    /// Starts a track. If something is already playing it fades out over <paramref name="transitionSeconds"/>
-    /// while the new track fades in. <paramref name="leadSeconds"/> is how long before the end of the new track
-    /// <see cref="TrackEnding"/> is raised (the crossfade length; 0 = at the very end).
-    /// Throws if the file cannot be decoded.
-    /// </summary>
     public void Play(string path, double transitionSeconds, double leadSeconds)
     {
+        OpenOutput();      // first, so a missing device is not mistaken for an unreadable file
         var v = new Voice(path, SampleRate);
 
         double half = v.Duration.TotalSeconds / 2;     // short tracks get a shorter crossfade
@@ -282,16 +286,57 @@ internal sealed class AudioEngine : IDisposable
         _mixer.AddMixerInput(v);
     }
 
-    public void Pause() => _out.Pause();
+    public void Pause()
+    {
+        try { _out?.Pause(); }
+        catch (MmException) { CloseOutput(); }      // the device is gone; Resume opens it again
+    }
 
     public void Resume()
     {
-        if (_out.PlaybackState == PlaybackState.Paused) _out.Play();
+        if (_out?.PlaybackState == PlaybackState.Paused)
+        {
+            try { _out.Play(); }
+            catch (MmException) { CloseOutput(); }
+        }
+        OpenOutput();
+    }
+
+    /// <summary>Opens the sound device unless it is open already.</summary>
+    private void OpenOutput()
+    {
+        if (IsOutputOpen) return;
+        CloseOutput();
+        try
+        {
+            _out = _createOutput();
+            _out.PlaybackStopped += OnPlaybackStopped;
+            _out.Init(_master);
+            _out.Play();
+        }
+        catch (Exception ex)
+        {
+            CloseOutput();
+            throw new SoundDeviceException(ex);
+        }
+    }
+
+    private void CloseOutput()
+    {
+        if (_out is not { } output) return;
+        _out = null;                                // first: this stop is not a failure to report
+        output.PlaybackStopped -= OnPlaybackStopped;
+        try { output.Stop(); } catch (MmException) { /* the device is gone; Dispose still has to clean up */ }
+        output.Dispose();
+    }
+
+    private void OnPlaybackStopped(object? sender, StoppedEventArgs e)
+    {
+        if (ReferenceEquals(sender, _out)) OutputFailed?.Invoke(e.Exception);
     }
 
     public void Seek(TimeSpan to) => Current?.Seek(to);
 
-    /// <summary>Silences and closes every voice, releasing the files.</summary>
     public void Stop()
     {
         Volatile.Write(ref _current, null);
@@ -323,7 +368,6 @@ internal sealed class AudioEngine : IDisposable
     public void Dispose()
     {
         Stop();
-        _out.Stop();
-        _out.Dispose();
+        CloseOutput();
     }
 }

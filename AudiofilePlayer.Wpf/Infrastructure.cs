@@ -47,6 +47,9 @@ internal static class AppInfo
 {
     public const string Name = "Audiofile Player";
 
+    /// <summary>Public GitHub repo whose releases BuildRelease.ps1 uploads to.</summary>
+    public const string RepoUrl = "https://github.com/kreaton/AudiofilePlayer";
+
     /// <summary>"1.1.0", from the &lt;Version&gt; in the project file.</summary>
     public static string Version { get; } = typeof(AppInfo).Assembly.GetName().Version is { } v
         ? $"{v.Major}.{v.Minor}.{v.Build}"
