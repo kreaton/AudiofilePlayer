@@ -221,7 +221,7 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
 /// Plays voices through the sound card: voices -> mixer -> master volume -> WaveOut.
 /// The output runs continuously (silence when nothing plays) so pause/resume is trivial.
 /// </summary>
-internal sealed class AudioEngine : IDisposable
+internal sealed class AudioEngine : IAudioEngine
 {
     public const int SampleRate = 44100;
 
@@ -232,8 +232,7 @@ internal sealed class AudioEngine : IDisposable
     private readonly List<Voice> _voices = new();
     private Voice? _current;
 
-    /// <summary>Raised on the audio thread when the CURRENT track is about to end (marshal to the UI thread!).</summary>
-    public event Action<Voice>? TrackEnding;
+    public event Action<object>? TrackEnding;
 
     public AudioEngine()
     {
@@ -246,18 +245,12 @@ internal sealed class AudioEngine : IDisposable
     }
 
     public Voice? Current => Volatile.Read(ref _current);
+    object? IAudioEngine.Current => Current;
     public TimeSpan Position => Current?.Position ?? TimeSpan.Zero;
     public TimeSpan Duration => Current?.Duration ?? TimeSpan.Zero;
 
-    /// <summary>0..1 linear gain.</summary>
     public void SetVolume(double volume) => _master.Volume = (float)Math.Clamp(volume, 0.0, 1.0);
 
-    /// <summary>
-    /// Starts a track. If something is already playing it fades out over <paramref name="transitionSeconds"/>
-    /// while the new track fades in. <paramref name="leadSeconds"/> is how long before the end of the new track
-    /// <see cref="TrackEnding"/> is raised (the crossfade length; 0 = at the very end).
-    /// Throws if the file cannot be decoded.
-    /// </summary>
     public void Play(string path, double transitionSeconds, double leadSeconds)
     {
         var v = new Voice(path, SampleRate);
@@ -291,7 +284,6 @@ internal sealed class AudioEngine : IDisposable
 
     public void Seek(TimeSpan to) => Current?.Seek(to);
 
-    /// <summary>Silences and closes every voice, releasing the files.</summary>
     public void Stop()
     {
         Volatile.Write(ref _current, null);

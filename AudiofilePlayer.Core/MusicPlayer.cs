@@ -24,7 +24,8 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>Crossfade length used for manual Next/Previous, capped so skipping stays snappy.</summary>
     private const double ManualFadeSeconds = 2.0;
 
-    private readonly AudioEngine _engine = new();
+    private readonly IAudioEngine _engine;
+    private readonly IFileRemover _files;
     private readonly Playlist _playlist = new();
     private readonly SynchronizationContext _context;
 
@@ -44,10 +45,17 @@ public sealed class MusicPlayer : IDisposable
     private bool _searchIndexReady = true;
     private readonly object _fileLock = new();   // the indexer must not hold a file open while it is being deleted
 
-    public MusicPlayer()
+    public MusicPlayer() : this(new AudioEngine(), new FileRemover())
     {
+    }
+
+    /// <summary>For tests, which play without a sound card.</summary>
+    internal MusicPlayer(IAudioEngine engine, IFileRemover files)
+    {
+        _engine = engine;
+        _files = files;
         _context = SynchronizationContext.Current ?? new SynchronizationContext();
-        _engine.TrackEnding += v => _context.Post(_ => OnTrackEnding(v), null);
+        _engine.TrackEnding += track => _context.Post(_ => OnTrackEnding(track), null);
         ApplyVolume();
     }
 
@@ -429,7 +437,7 @@ public sealed class MusicPlayer : IDisposable
         ReleaseFiles();                       // Windows will not delete a file that is still open
         try
         {
-            lock (_fileLock) { DeleteFile(path, useRecycleBin); }
+            lock (_fileLock) { _files.DeleteFile(path, useRecycleBin); }
         }
         catch
         {
@@ -504,7 +512,7 @@ public sealed class MusicPlayer : IDisposable
         ReleaseFiles();
         try
         {
-            lock (_fileLock) { DeleteDirectory(dir, useRecycleBin); }
+            lock (_fileLock) { _files.DeleteDirectory(dir, useRecycleBin); }
         }
         catch
         {
@@ -531,9 +539,9 @@ public sealed class MusicPlayer : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnTrackEnding(Voice v)
+    private void OnTrackEnding(object track)
     {
-        if (_disposed || !ReferenceEquals(v, _engine.Current)) return;   // stale: the user already skipped
+        if (_disposed || !ReferenceEquals(track, _engine.Current)) return;   // stale: the user already skipped
         if (_state == PlayerState.Paused) { _advanceWhenResumed = true; return; }
         if (_state != PlayerState.Playing) return;
         StartTrack(_playlist.MoveNext(), automatic: true);
@@ -621,26 +629,6 @@ public sealed class MusicPlayer : IDisposable
     }
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-
-    private static void DeleteFile(string path, bool recycle)
-    {
-        if (recycle)
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
-                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-        else
-            File.Delete(path);
-    }
-
-    private static void DeleteDirectory(string path, bool recycle)
-    {
-        if (recycle)
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path,
-                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-        else
-            Directory.Delete(path, recursive: true);
-    }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
