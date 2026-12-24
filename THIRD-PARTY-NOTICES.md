@@ -8,23 +8,22 @@ _Last reviewed: 2026-11-17. Versions are the ones resolved in this repository at
 
 | Library | Version | Licence | Source | Modified |
 |---|---|---|---|---|
-| NAudio | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio/2.2.1) · [source](https://github.com/naudio/NAudio) | No |
+| NAudio | 3.4.0 | MIT | [NuGet](https://www.nuget.org/packages/NAudio/3.4.0) · [source](https://github.com/naudio/NAudio) | No |
 | TagLibSharp | 2.3.0 | LGPL-2.1-only — used unmodified as a separate, replaceable `TagLibSharp.dll` | [NuGet](https://www.nuget.org/packages/TagLibSharp/2.3.0) · [source](https://github.com/mono/taglib-sharp) | No |
 | Velopack | 1.3.39-g8d2844f | MIT | [NuGet](https://www.nuget.org/packages/Velopack/1.3.39-g8d2844f) · [source](https://github.com/velopack/velopack) | No |
 
 <details>
-<summary>Indirect (transitive) dependencies — 6 packages</summary>
+<summary>Indirect (transitive) dependencies — 5 packages</summary>
 
 These packages are pulled in by the libraries above and are shipped with the application. All are used unmodified.
 
 | Library | Version | Licence | Source | Modified |
 |---|---|---|---|---|
-| NAudio.Asio | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Asio/2.2.1) | No |
-| NAudio.Core | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Core/2.2.1) | No |
-| NAudio.Midi | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Midi/2.2.1) | No |
-| NAudio.Wasapi | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Wasapi/2.2.1) | No |
-| NAudio.WinForms | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.WinForms/2.2.1) | No |
-| NAudio.WinMM | 2.2.1 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.WinMM/2.2.1) | No |
+| NAudio.Core | 3.4.0 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Core/3.4.0) | No |
+| NAudio.Midi | 3.4.0 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Midi/3.4.0) | No |
+| NAudio.Wasapi | 3.4.0 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.Wasapi/3.4.0) | No |
+| NAudio.WinMM | 3.4.0 | MIT | [NuGet](https://www.nuget.org/packages/NAudio.WinMM/3.4.0) | No |
+| System.Numerics.Tensors | 9.0.0 | MIT | [NuGet](https://www.nuget.org/packages/System.Numerics.Tensors/9.0.0) | No |
 
 </details>
 

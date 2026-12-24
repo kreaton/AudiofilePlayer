@@ -13,7 +13,7 @@ It handles:
 - deleting the current track or its folder, to the Recycle Bin
 - saving settings between runs
 
-Target: `net10.0-windows`. Dependencies: [NAudio](https://github.com/naudio/NAudio) 2.2.1 (decoding, mixing, output) and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 (tags).
+Target: `net10.0-windows`. Dependencies: [NAudio](https://github.com/naudio/NAudio) 3.4.0 (decoding, mixing, output) and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 (tags).
 
 ## Quick start
 
@@ -251,5 +251,5 @@ settings.Update(s =>
 These types are `internal`. They're described here to help you work on the library, not to be called directly.
 
 - **`Playlist`**: the sorted track list plus the play order. In shuffle mode the order is a random permutation (Fisher–Yates) that's rebuilt after each full round. It also removes deleted tracks or folders and picks the next track after a removal.
-- **`AudioEngine`**: the audio pipeline: voices → `MixingSampleProvider` → master `VolumeSampleProvider` → `WaveOutEvent`. The output runs all the time and plays silence when nothing is playing, so pausing and resuming are instant. Starting a track while another is playing fades the old one out while the new one fades in. `TrackEnding` is raised on the audio thread, `CrossfadeSeconds` before the end of the current track. `MusicPlayer` posts it on to the UI thread.
+- **`AudioEngine`**: the audio pipeline: voices → `MixingSampleProvider` → master `VolumeSampleProvider` → `WaveOut`. The output runs all the time and plays silence when nothing is playing, so pausing and resuming are instant. Starting a track while another is playing fades the old one out while the new one fades in. `TrackEnding` is raised on the audio thread, `CrossfadeSeconds` before the end of the current track. `MusicPlayer` posts it on to the UI thread.
 - **`Voice`**: one playing track. It decodes the file with `AudioFileReader` and converts it to 44.1 kHz stereo float. It applies a fade-in/fade-out envelope per frame and removes itself from the mixer once it has faded out. Files with more than two channels are mixed down to stereo first.

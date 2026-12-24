@@ -194,7 +194,7 @@ In JSON, each `\` in a path must be written twice (`\\`), or you can use `/` ins
 | `AudiofilePlayer.Wpf` | WPF front end with the Fluent theme (`AudiofilePlayer.exe`). |
 | `AudiofilePlayer.Tests` | xUnit tests for the playlist logic, playlist files, search matching, settings, what deleting removes and missing sound devices. Run them with `dotnet test`. |
 
-The player uses [NAudio](https://github.com/naudio/NAudio) 2.2.1 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
+The player uses [NAudio](https://github.com/naudio/NAudio) 3.4.0 for decoding and playback, and [TagLibSharp](https://github.com/mono/taglib-sharp) 2.3.0 for ID3 tags and cover art. Settings are saved to `%AppData%\AudiofilePlayer\settings.json`.
 
 ### Build and run
 
