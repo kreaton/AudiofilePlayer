@@ -23,10 +23,11 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
     private readonly IDialogService _dialogs;
     private readonly MusicPlayer _player;
+    private readonly Prompts _prompts;
+    private readonly LibraryLoader _loader;
     private readonly Settings _settings = Settings.Load();
     private readonly string? _startPath;
     private readonly DispatcherTimer _timer;
-    private readonly SemaphoreSlim _loadGate = new(1, 1);   // one folder load at a time, in the order asked
     private string _note = "";
 
     /// <param name="startPath">A folder or file from the command line ("Open with"), opened instead of the saved folder.</param>
@@ -35,6 +36,8 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _dialogs = dialogs;
         _startPath = startPath;
         _player = new MusicPlayer();
+        _prompts = new Prompts(_player, dialogs);
+        _loader = new LibraryLoader(_player, dialogs, _prompts);
 
         // Initial option values come from the saved settings.
         _shuffle = _settings.Shuffle;
@@ -47,15 +50,15 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         ApplyCrossfade();
         _player.Volume = (int)Math.Round(_volume);
 
-        OpenFolderCommand = new RelayCommand(async () => await OpenFolderAsync(), () => !IsBusy);
-        PlayPauseCommand = new RelayCommand(TogglePlayPause, () => HasTracks && !IsPromptOpen);
-        PreviousCommand = new RelayCommand(_player.Previous, () => HasTracks && !IsPromptOpen);
-        NextCommand = new RelayCommand(_player.Next, () => HasTracks && !IsPromptOpen);
-        DeleteTrackCommand = new RelayCommand(async () => await DeleteTrackAsync(), () => CanDeleteTrack && !IsPromptOpen);
-        DeleteFolderCommand = new RelayCommand(async () => await DeleteFolderAsync(), () => CanDeleteFolder && !IsPromptOpen);
+        OpenFolderCommand = new RelayCommand(async () => await _loader.PickFolderAsync(), () => !IsBusy);
+        PlayPauseCommand = new RelayCommand(TogglePlayPause, () => HasTracks && !_prompts.IsOpen);
+        PreviousCommand = new RelayCommand(_player.Previous, () => HasTracks && !_prompts.IsOpen);
+        NextCommand = new RelayCommand(_player.Next, () => HasTracks && !_prompts.IsOpen);
+        DeleteTrackCommand = new RelayCommand(async () => await DeleteTrackAsync(), () => CanDeleteTrack && !_prompts.IsOpen);
+        DeleteFolderCommand = new RelayCommand(async () => await DeleteFolderAsync(), () => CanDeleteFolder && !_prompts.IsOpen);
         ToggleFavoriteCommand = new RelayCommand(ToggleFavorite, () => HasFolder);
-        OpenPlaylistCommand = new RelayCommand(async () => await OpenPlaylistAsync(), () => !IsBusy);
-        SavePlaylistCommand = new RelayCommand(SavePlaylistAs, () => HasTracks && !IsBusy);
+        OpenPlaylistCommand = new RelayCommand(async () => await _loader.PickPlaylistAsync(), () => !IsBusy);
+        SavePlaylistCommand = new RelayCommand(_loader.PickAndSave, () => HasTracks && !IsBusy);
 
         _player.StateChanged += (_, _) => RefreshState();
         _player.TrackChanged += (_, _) =>
@@ -65,10 +68,17 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             RefreshState();
             TrackChanged?.Invoke(this, EventArgs.Empty);
         };
-        _player.Notice += (_, message) =>
+        _player.Notice += (_, message) => ShowNote(message);
+        _loader.Notice += ShowNote;
+        _loader.IsBusyChanged += () =>
         {
-            _note = message;
+            IsBusy = _loader.IsBusy;
+            CommandManager.InvalidateRequerySuggested();
+        };
+        _loader.Opened += () =>
+        {
             RefreshState();
+            RefreshFavorite();
         };
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -250,6 +260,12 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     public string PlayPauseTip { get => _playPauseTip; private set => Set(ref _playPauseTip, value); }
     public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
     public string TrackText { get => _trackText; private set => Set(ref _trackText, value); }
+
+    private void ShowNote(string note)
+    {
+        _note = note;
+        RefreshState();
+    }
 
     private void RefreshState()
     {
@@ -452,265 +468,29 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     public async Task OpenFavoriteAsync(string path)
     {
         if (IsBusy || !Directory.Exists(path)) return;
-        _openRequested = true;
-        await LoadFolderAsync(path, play: false);
+        await _loader.OpenAsync(path);
     }
 
-    // ------------------------------------------------------------------ actions
+    // ------------------------------------------------------------------ opening folders and playlists
 
-    public async Task InitializeAsync()
-    {
-        if (_openRequested) return;     // a drop or hand-over came first and is what the user wants now
-        if (_startPath != null)
-        {
-            await OpenPathCoreAsync(_startPath);
-            return;
-        }
-        string? playlist = _settings.PlaylistFile;
-        if (!string.IsNullOrEmpty(playlist) && File.Exists(playlist))
-        {
-            await LoadPlaylistAsync(playlist, play: false, quiet: true);
-            return;
-        }
-        string? dir = _settings.Folder;
-        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-            await LoadFolderAsync(dir, play: false);
-    }
+    /// <summary>Opens what the app was started with, or else what was open last time.</summary>
+    public Task InitializeAsync() => _loader.OpenAtStartAsync(_startPath, _settings.PlaylistFile, _settings.Folder);
 
-    private bool _openRequested;
+    /// <inheritdoc cref="LibraryLoader.OpenAsync"/>
+    public Task OpenPathAsync(string path) => _loader.OpenAsync(path);
 
-    /// <summary>
-    /// Opens a dropped or "Open with" path. A folder or playlist file is loaded, ready on its first track, without
-    /// starting playback: loading a new list never starts the music by itself. Any other file opens the folder it is
-    /// in; a playable audio file is a request for that very track, so playback starts with it.
-    /// </summary>
-    public Task OpenPathAsync(string path)
-    {
-        _openRequested = true;
-        return OpenPathCoreAsync(path);
-    }
+    /// <inheritdoc cref="LibraryLoader.AddAndPlayAsync"/>
+    public Task AddAndPlayAsync(IReadOnlyList<string> paths) => _loader.AddAndPlayAsync(paths);
 
-    private async Task OpenPathCoreAsync(string path)
-    {
-        if (Directory.Exists(path))
-        {
-            await LoadFolderAsync(path, play: false);
-        }
-        else if (File.Exists(path) && MusicPlayer.IsPlaylistFile(path))
-        {
-            await LoadPlaylistAsync(path, play: false);
-        }
-        else if (File.Exists(path) && Path.GetDirectoryName(Path.GetFullPath(path)) is { } dir)
-        {
-            bool playable = MusicPlayer.IsSupportedFile(path);
-            await LoadFolderAsync(dir, play: playable, startTrack: playable ? path : null);
-        }
-    }
+    /// <inheritdoc cref="LibraryLoader.OfferToSaveAsync"/>
+    public Task OfferToSavePlaylistAsync() => _loader.OfferToSaveAsync();
 
-    private async Task OpenFolderAsync()
-    {
-        string? dir = _dialogs.PickFolder(_player.LibraryFolder);
-        if (dir != null) await LoadFolderAsync(dir, play: false);
-    }
-
-    private async Task LoadFolderAsync(string dir, bool play, string? startTrack = null)
-    {
-        await OfferToSavePlaylistAsync();
-        await _loadGate.WaitAsync();
-        IsBusy = true;
-        try
-        {
-            await _player.LoadFolderAsync(dir, play, startTrack);
-        }
-        catch (Exception ex)
-        {
-            _dialogs.ShowMessage("Audiofile Player", "Could not read the folder:\n\n" + ex.Message, isError: true);
-            return;
-        }
-        finally
-        {
-            IsBusy = false;
-            _loadGate.Release();
-        }
-
-        FolderText = _player.LibraryFolder ?? dir;
-        RefreshState();
-        RefreshFavorite();
-        if (_player.TrackCount == 0)
-            _dialogs.ShowMessage("Audiofile Player", "No music files were found in that folder or its subfolders.", isError: false);
-    }
-
-    // ------------------------------------------------------------------ playlist files
-
-    /// <summary>Where the open/save dialogs start: the playing playlist's folder, else the opened folder.</summary>
-    private string? PlaylistDialogFolder =>
-        _player.PlaylistFilePath is { } p ? Path.GetDirectoryName(p) : _player.LibraryFolder;
-
-    private async Task OpenPlaylistAsync()
-    {
-        string? file = _dialogs.PickPlaylistToOpen(PlaylistDialogFolder);
-        if (file != null) await LoadPlaylistAsync(file, play: false);
-    }
-
-    /// <param name="quiet">On start-up: don't complain about a playlist whose tracks are all gone.</param>
-    private async Task LoadPlaylistAsync(string file, bool play, bool quiet = false)
-    {
-        await OfferToSavePlaylistAsync();
-        await _loadGate.WaitAsync();
-        IsBusy = true;
-        PlaylistFileContents contents;
-        try
-        {
-            contents = await _player.LoadPlaylistFileAsync(file, play);
-        }
-        catch (Exception ex)
-        {
-            _dialogs.ShowMessage("Audiofile Player", "Could not read the playlist:\n\n" + ex.Message, isError: true);
-            return;
-        }
-        finally
-        {
-            IsBusy = false;
-            _loadGate.Release();
-        }
-
-        RefreshState();
-        RefreshFavorite();
-        if (contents.Tracks.Count == 0 && !quiet)
-            _dialogs.ShowMessage("Audiofile Player",
-                "None of the music files in this playlist were found. They may have been moved or deleted, " +
-                "or be on a drive that is not connected.", isError: false);
-    }
-
-    /// <summary>
-    /// "Save as playlist": the folder (in folder order, so its structure is kept) or the playlist being played
-    /// (in its order, without deleted tracks) is written to a new .afpl or .m3u file.
-    /// </summary>
-    private void SavePlaylistAs()
-    {
-        string suggested = _player.PlaylistFilePath is { } p
-            ? Path.GetFileName(p)
-            : (_player.LibraryFolder is { } f && Path.GetFileName(Path.TrimEndingDirectorySeparator(f)) is { Length: > 0 } name
-                ? name : "Playlist") + PlaylistFile.NativeExtension;
-
-        string? file = _dialogs.PickPlaylistToSave(PlaylistDialogFolder, suggested);
-        if (file != null) TrySavePlaylist(file);
-    }
-
-    private bool TrySavePlaylist(string file)
-    {
-        try
-        {
-            _player.SavePlaylist(file);
-            _note = "Saved playlist: " + Path.GetFileName(file);
-            RefreshState();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _dialogs.ShowMessage("Save playlist", "The playlist could not be saved:\n\n" + ex.Message, isError: true);
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// If tracks were deleted from or added to the playing playlist file, asks whether to save the playlist before
-    /// something else is opened or the app closes. Not saving is harmless: deleted tracks are skipped when the
-    /// playlist is opened again, and added ones are simply not in it.
-    /// </summary>
-    public async Task OfferToSavePlaylistAsync()
-    {
-        if (!_player.IsPlaylistModified || _player.PlaylistFilePath is not { } file) return;
-
-        PauseForPrompt();
-        bool save = await ConfirmAsync(
-            "Save the changes to this playlist?",
-            "You added or deleted tracks while playing this playlist, so the playlist file no longer matches " +
-            "the list. Save the list as it is now?",
-            file, "Save playlist", "Don't save");
-        if (save) TrySavePlaylist(file);
-        // No resume: whatever comes next (another folder or playlist, or closing) stops playback anyway.
-    }
-
-    /// <summary>
-    /// Shift+drop: adds the dropped folders and music files to the list being played and starts the first of them.
-    /// With nothing loaded yet, a single folder or track is opened as usual instead, and starts playing.
-    /// </summary>
-    public async Task AddAndPlayAsync(IReadOnlyList<string> paths)
-    {
-        if (paths.Count == 0) return;
-        _openRequested = true;
-        if (!HasTracks && _player.LibraryFolder == null && _player.PlaylistFilePath == null && paths.Count == 1)
-        {
-            string path = paths[0];
-            if (Directory.Exists(path)) await LoadFolderAsync(path, play: true);
-            else if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } dir) await LoadFolderAsync(dir, play: true, startTrack: path);
-            return;
-        }
-
-        await _loadGate.WaitAsync();
-        IsBusy = true;
-        int added;
-        try
-        {
-            added = await _player.AddAndPlayAsync(paths);
-        }
-        catch (Exception ex)
-        {
-            _dialogs.ShowMessage("Audiofile Player", "Could not add the tracks:\n\n" + ex.Message, isError: true);
-            return;
-        }
-        finally
-        {
-            IsBusy = false;
-            _loadGate.Release();
-        }
-
-        RefreshState();
-        if (added == 0 && _player.CurrentPath == null)
-            _dialogs.ShowMessage("Audiofile Player", "No music files were found in what you dropped.", isError: false);
-    }
+    // ------------------------------------------------------------------ playing and deleting
 
     private void TogglePlayPause()
     {
         if (IsPlaying) _player.Pause();
         else _player.Play();
-    }
-
-    /// <summary>Pauses while a confirmation is open so nothing advances underneath it.</summary>
-    private bool PauseForPrompt()
-    {
-        bool wasPlaying = _player.State == PlayerState.Playing;
-        if (wasPlaying) _player.Pause();
-        return wasPlaying;
-    }
-
-    private void ResumeAfterPrompt(bool wasPlaying)
-    {
-        if (wasPlaying && !IsPromptOpen) _player.Play();
-    }
-
-    private int _openPrompts;      // a new prompt can replace one whose caller has not finished yet
-
-    /// <summary>
-    /// A confirmation is open. The window blocks its own buttons then, but the media keys, the media overlay and the
-    /// taskbar buttons still reach the commands, and must not change the track the user is being asked about.
-    /// </summary>
-    private bool IsPromptOpen => _openPrompts > 0;
-
-    private async Task<bool> ConfirmAsync(string title, string message, string detail, string confirmText, string cancelText = "Cancel")
-    {
-        _openPrompts++;
-        CommandManager.InvalidateRequerySuggested();
-        try
-        {
-            return await _dialogs.ConfirmAsync(title, message, detail, confirmText, cancelText);
-        }
-        finally
-        {
-            _openPrompts--;
-            CommandManager.InvalidateRequerySuggested();
-        }
     }
 
     private async Task DeleteTrackAsync()
@@ -720,14 +500,14 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
         if (!_deleteWithoutConfirmation)
         {
-            bool wasPlaying = PauseForPrompt();
+            bool wasPlaying = _prompts.Pause();
             string how = UseRecycleBin ? "It will be moved to the Recycle Bin" : "It will be deleted permanently";
-            bool confirmed = await ConfirmAsync(
+            bool confirmed = await _prompts.ConfirmAsync(
                 "Delete this track?", $"{how}, and the next track will play.", path, "Delete track");
 
             if (!confirmed)
             {
-                ResumeAfterPrompt(wasPlaying);
+                _prompts.Resume(wasPlaying);
                 return;
             }
         }
@@ -757,9 +537,9 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        bool wasPlaying = PauseForPrompt();
+        bool wasPlaying = _prompts.Pause();
         string how = UseRecycleBin ? "It will be moved to the Recycle Bin" : "It will be deleted permanently";
-        bool confirmed = await ConfirmAsync(
+        bool confirmed = await _prompts.ConfirmAsync(
             "Delete this entire folder?",
             $"It contains {preview.FileCount} file(s) in total ({preview.TrackCount} tracks, " +
             $"{preview.TotalBytes / 1048576.0:0.0} MB), including any subfolders. " +
@@ -769,7 +549,7 @@ internal sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
         if (!confirmed)
         {
-            ResumeAfterPrompt(wasPlaying);
+            _prompts.Resume(wasPlaying);
             return;
         }
 

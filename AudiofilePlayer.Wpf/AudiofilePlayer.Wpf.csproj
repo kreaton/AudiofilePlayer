@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AudiofilePlayer.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="app.ico" />
     <Resource Include="Assets\bmc-button.png" />
   </ItemGroup>

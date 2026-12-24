@@ -14,7 +14,7 @@ namespace AudiofilePlayer.Wpf;
 
 /// <summary>
 /// View code only: window plumbing, drag and drop, keyboard shortcuts and the accent color. The in-window cards are in the Cards folder.
-/// All player logic lives in <see cref="PlayerViewModel"/> and AudiofilePlayer.Core.
+/// All player logic lives in <see cref="PlayerViewModel"/>, <see cref="LibraryLoader"/> and AudiofilePlayer.Core.
 /// </summary>
 internal partial class MainWindow : Window, IDialogService
 {
