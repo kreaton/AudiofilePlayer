@@ -264,7 +264,7 @@
     <Style x:Key="ChipCombo" TargetType="ComboBox">
         <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
         <Setter Property="FontSize" Value="12"/>
-        <Setter Property="Width" Value="62"/>
+        <Setter Property="MinWidth" Value="62"/>
         <Setter Property="Height" Value="26"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -293,7 +293,7 @@
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                        <ContentPresenter Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
                         <Popup x:Name="PART_Popup" Placement="Top" VerticalOffset="-4" AllowsTransparency="True" Focusable="False"

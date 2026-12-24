@@ -15,6 +15,16 @@
     <Window.Resources>
         <!-- Replaced at runtime from the album art (see MainWindow.xaml.cs) -->
         <SolidColorBrush x:Key="AccentBrush" Color="#8B5CF6"/>
+
+        <!-- Button text that makes way for the folder name in a narrow window; the icon and tooltip stay -->
+        <Style x:Key="RoomyLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="9,0,0,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsNarrow, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="RootGrid" ClipToBounds="True">
@@ -80,22 +90,22 @@
                     <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Click="SearchButton_Click"
                             ToolTip="Find and play a track by artist, album or title (Ctrl+F)">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="15" Margin="0,1,9,0"/>
-                            <TextBlock Text="Search"/>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="15" Margin="0,1,0,0"/>
+                            <TextBlock Text="Search" Style="{StaticResource RoomyLabel}"/>
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Click="FavoritesButton_Click"
                             ToolTip="Open one of your favorite folders (Ctrl+D)">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE728;" FontSize="15" Margin="0,1,9,0"/>
-                            <TextBlock Text="Favorites"/>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE728;" FontSize="15" Margin="0,1,0,0"/>
+                            <TextBlock Text="Favorites" Style="{StaticResource RoomyLabel}"/>
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Command="{Binding OpenPlaylistCommand}"
                             ToolTip="Open a playlist file (.afpl, .m3u, .m3u8). Tracks that can't be found are skipped. Press Space to start playing. (Ctrl+P)">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" FontSize="15" Margin="0,1,9,0"/>
-                            <TextBlock Text="Playlist"/>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" FontSize="15" Margin="0,1,0,0"/>
+                            <TextBlock Text="Playlist" Style="{StaticResource RoomyLabel}"/>
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource PillButton}" Margin="10,0,0,0" Padding="12,9" Command="{Binding SavePlaylistCommand}"
@@ -149,53 +159,61 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                    <Grid x:Name="CoverCard" Width="320" Height="320" HorizontalAlignment="Center">
-                        <Border CornerRadius="22" Background="#FF000000">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="46" ShadowDepth="14" Direction="270" Opacity="0.6"/>
-                            </Border.Effect>
-                        </Border>
-                        <!-- placeholder when the file has no cover art -->
-                        <Border CornerRadius="22">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#FF2B2B3D" Offset="0"/>
-                                    <GradientStop Color="#FF171724" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <TextBlock Text="&#x266B;" FontSize="140" Foreground="{DynamicResource AccentBrush}" Opacity="0.75"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasCover}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                        </Border>
-                        <Border CornerRadius="22" BorderBrush="#33FFFFFF" BorderThickness="1">
-                            <Border.Background>
-                                <ImageBrush ImageSource="{Binding CoverArt}" Stretch="UniformToFill"/>
-                            </Border.Background>
-                        </Border>
-                    </Grid>
+                <Grid Grid.Column="0" VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Viewbox Grid.Row="0" StretchDirection="DownOnly">     <!-- a smaller cover in a low window -->
+                        <Grid x:Name="CoverCard" Width="320" Height="320" HorizontalAlignment="Center">
+                            <Border CornerRadius="22" Background="#FF000000">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="46" ShadowDepth="14" Direction="270" Opacity="0.6"/>
+                                </Border.Effect>
+                            </Border>
+                            <!-- placeholder when the file has no cover art -->
+                            <Border CornerRadius="22">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#FF2B2B3D" Offset="0"/>
+                                        <GradientStop Color="#FF171724" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <TextBlock Text="&#x266B;" FontSize="140" Foreground="{DynamicResource AccentBrush}" Opacity="0.75"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasCover}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                            <Border CornerRadius="22" BorderBrush="#33FFFFFF" BorderThickness="1">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding CoverArt}" Stretch="UniformToFill"/>
+                                </Border.Background>
+                            </Border>
+                        </Grid>
+                    </Viewbox>
 
-                    <TextBlock Text="{Binding Heading}" FontSize="26" FontWeight="SemiBold" TextAlignment="Center"
+                    <TextBlock Grid.Row="1" Text="{Binding Heading}" FontSize="26" FontWeight="SemiBold" TextAlignment="Center"
                                TextWrapping="Wrap" MaxHeight="76" TextTrimming="CharacterEllipsis"
                                Margin="10,28,10,0"/>
-                    <TextBlock Text="{Binding SubHeading}" FontSize="15" TextAlignment="Center"
+                    <TextBlock Grid.Row="2" Text="{Binding SubHeading}" FontSize="15" TextAlignment="Center"
                                Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"
                                Margin="10,6,10,0" ToolTip="{Binding SubHeading}"/>
-                    <TextBlock Text="{Binding TrackText}" FontSize="12" TextAlignment="Center"
+                    <TextBlock Grid.Row="3" Text="{Binding TrackText}" FontSize="12" TextAlignment="Center"
                                Foreground="{StaticResource TextTertiary}" Margin="10,8,10,0"/>
-                </StackPanel>
+                </Grid>
 
-                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="20,0,0,0" Padding="30,26,30,16">
+                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="20,0,0,0" Padding="30,26,14,16">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
+                        <StackPanel Margin="0,0,16,0">     <!-- room for the scroll bar -->
                             <TextBlock Text="FILE" Style="{StaticResource SectionHeader}"/>
                             <Grid Margin="0,0,0,14">
                                 <Grid.ColumnDefinitions>
@@ -285,8 +303,18 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
+                        <!-- the sliders on both sides get shorter in a narrow window -->
+                        <Grid Grid.Column="0" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*" MaxWidth="120"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <ToggleButton Style="{StaticResource ChipToggle}" IsChecked="{Binding Shuffle, Mode=TwoWay}"
                                           ToolTip="Play every track once in random order before any track repeats (S)">
                                 <StackPanel Orientation="Horizontal">
@@ -294,28 +322,26 @@
                                     <TextBlock Text="Shuffle"/>
                                 </StackPanel>
                             </ToggleButton>
-                            <ToggleButton Style="{StaticResource ChipToggle}" Margin="10,0,0,0"
+                            <ToggleButton Grid.Column="1" Style="{StaticResource ChipToggle}" Margin="10,0,0,0"
                                           IsChecked="{Binding CrossfadeEnabled, Mode=TwoWay}"
                                           ToolTip="Fade the end of a track into the start of the next">
                                 <TextBlock Text="Crossfade"/>
                             </ToggleButton>
-                            <Slider Style="{StaticResource FancySlider}" Width="108" Margin="12,0,0,0"
+                            <Slider Grid.Column="2" Style="{StaticResource FancySlider}" Margin="12,0,0,0"
                                     Minimum="1" Maximum="18" TickFrequency="1" IsSnapToTickEnabled="True"
                                     Value="{Binding CrossfadeSeconds, Mode=TwoWay}"
                                     IsEnabled="{Binding CrossfadeEnabled}"/>
-                            <TextBlock Text="{Binding CrossfadeSeconds, StringFormat={}{0:0} s}" Width="30" Margin="8,0,0,0"
+                            <TextBlock Grid.Column="3" Text="{Binding CrossfadeSeconds, StringFormat={}{0:0} s}" Width="30" Margin="8,0,0,0"
                                        VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="14,8,0,0" Background="Transparent"
-                                    ToolTip="Fade the sound out when you pause and back in when you resume, over this many seconds. 0 turns fading off.">
-                            <TextBlock Text="Fade on pause / play" VerticalAlignment="Center" FontSize="12"
-                                       Foreground="{StaticResource TextSecondary}"/>
-                            <ComboBox x:Name="PauseFadeBox" Style="{StaticResource ChipCombo}" Margin="10,0,0,0"
-                                      AutomationProperties.Name="Fade on pause and play, seconds" ItemStringFormat="{}{0} s"
+
+                            <TextBlock Grid.Row="1" Text="Fade on pause" Margin="0,8,0,0" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}" ToolTip="{Binding ToolTip, ElementName=PauseFadeBox}"/>
+                            <ComboBox x:Name="PauseFadeBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource ChipCombo}" Margin="10,8,0,0"
+                                      ToolTip="Fade the sound out when you pause and back in when you resume, over this many seconds. 0 turns fading off."
+                                      AutomationProperties.Name="Fade on pause, seconds" ItemStringFormat="{}{0} s"
                                       ItemsSource="{Binding PauseFadeChoices}"
                                       SelectedItem="{Binding PauseFadeSeconds, Mode=TwoWay}"/>
-                        </StackPanel>
-                        </StackPanel>
+                        </Grid>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource CircleButton}" Content="&#xE892;" Command="{Binding PreviousCommand}"
@@ -333,24 +359,32 @@
                                     ToolTip="Next (Ctrl+Right)"/>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <ToggleButton Style="{StaticResource ChipToggle}" Margin="0,0,16,0"
+                        <Grid Grid.Column="2" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="1000*" MaxWidth="140"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource ChipToggle}" Margin="0,0,10,0"
                                           IsChecked="{Binding TrackNotifications, Mode=TwoWay}"
                                           ToolTip="Show a Windows notification when a new track starts while the player is in the background">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA8F;" Margin="0,1,0,0"/>
                             </ToggleButton>
-                            <ToggleButton Style="{StaticResource ChipToggle}" Margin="-6,0,16,0"
+                            <ToggleButton Grid.Column="2" Style="{StaticResource ChipToggle}" Margin="0,0,16,0"
                                           IsChecked="{Binding DeleteWithoutConfirmation, Mode=TwoWay}"
                                           ToolTip="Delete without asking: 'Delete track' (and the taskbar delete button) deletes right away. Deleting a folder always asks.">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Margin="0,1,0,0"/>
                             </ToggleButton>
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE767;" FontSize="16"
+                            <TextBlock Grid.Column="3" FontFamily="{StaticResource IconFont}" Text="&#xE767;" FontSize="16"
                                        Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <Slider Style="{StaticResource FancySlider}" Width="140" Minimum="0" Maximum="100"
+                            <Slider Grid.Column="4" Style="{StaticResource FancySlider}" Minimum="0" Maximum="100"
                                     SmallChange="2" LargeChange="10" Value="{Binding Volume, Mode=TwoWay}"/>
-                            <TextBlock Text="{Binding Volume, StringFormat={}{0:0}%}" Width="44" TextAlignment="Right"
+                            <TextBlock Grid.Column="5" Text="{Binding Volume, StringFormat={}{0:0}%}" Width="44" TextAlignment="Right"
                                        VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
-                        </StackPanel>
+                        </Grid>
                     </Grid>
                 </Grid>
             </Border>

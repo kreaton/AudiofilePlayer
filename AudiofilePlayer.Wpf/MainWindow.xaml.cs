@@ -22,6 +22,16 @@ internal partial class MainWindow : Window, IDialogService
     private readonly TrackNotifier _notifier;
     private MediaSession? _mediaSession;
 
+    private static readonly DependencyProperty IsNarrowProperty =
+        DependencyProperty.Register(nameof(IsNarrow), typeof(bool), typeof(MainWindow));
+
+    /// <summary>The top bar has no room for the text on every button.</summary>
+    public bool IsNarrow
+    {
+        get => (bool)GetValue(IsNarrowProperty);
+        private set => SetValue(IsNarrowProperty, value);
+    }
+
     /// <param name="startPath">A folder or file from the command line ("Open with"), or null for the saved folder.</param>
     public MainWindow(string? startPath)
     {
@@ -38,6 +48,7 @@ internal partial class MainWindow : Window, IDialogService
         SeekSlider.ValueChanged += SeekSlider_ValueChanged;
 
         VersionText.Text = "v" + AppInfo.Version;
+        SizeChanged += (_, e) => IsNarrow = e.NewSize.Width < 1080;
 
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewDragEnter += OnPreviewDragEnter;

@@ -51,7 +51,7 @@ You can also drop a folder on the window. Next time you start the player, it ope
 - **Copes without a sound device:** If no speakers or headphones are connected, the player says so and waits. If they stop working during a song, it pauses, and Play continues from the same place once they're back.
 - **Shuffle:** every track plays once, in random order, before any track repeats.
 - **Crossfade:** blends the end of one track into the start of the next, over 1 to 18 seconds.
-- **Fade on pause / play:** choose 1 to 5 seconds, and the music fades out when you pause and back in when you resume. 0 turns fading off.
+- **Fade on pause:** choose 1 to 5 seconds, and the music fades out when you pause and back in when you resume. 0 turns fading off.
 - **Track details:** shows the title, artist, album and cover art, and the window takes its accent color from the cover.
 
 ### Finding your music
