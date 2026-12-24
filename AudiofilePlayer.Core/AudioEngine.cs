@@ -105,14 +105,14 @@ internal sealed class Voice : ISampleProvider, IDisposable
         }
     }
 
-    public int Read(float[] buffer, int offset, int count)
+    public int Read(Span<float> buffer)
     {
         lock (_lock)
         {
             if (_disposed) return 0;
             if (_endWhenSilent && _gain <= 0f) return 0;
 
-            int read = _source.Read(buffer, offset, count);
+            int read = _source.Read(buffer);
 
             if (_gain != 1f || _target != 1f)
             {
@@ -124,14 +124,14 @@ internal sealed class Voice : ISampleProvider, IDisposable
                         if (_step == 0 || (_step > 0 && _gain >= _target) || (_step < 0 && _gain <= _target))
                             _gain = _target;
                     }
-                    buffer[offset + i] *= _gain;
-                    if (i + 1 < read) buffer[offset + i + 1] *= _gain;
+                    buffer[i] *= _gain;
+                    if (i + 1 < read) buffer[i + 1] *= _gain;
                 }
             }
 
             if (!_endingRaised && !_suppressEnding)
             {
-                bool atEnd = read < count;
+                bool atEnd = read < buffer.Length;
                 if (atEnd || (Duration - _reader.CurrentTime).TotalSeconds <= _leadSeconds)
                 {
                     _endingRaised = true;
@@ -194,13 +194,13 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
 
     public WaveFormat WaveFormat { get; }
 
-    public int Read(float[] buffer, int offset, int count)
+    public int Read(Span<float> buffer)
     {
-        int frames = count / 2;
+        int frames = buffer.Length / 2;
         int needed = frames * _channels;
         if (_buffer.Length < needed) _buffer = new float[needed];
 
-        int framesRead = _source.Read(_buffer, 0, needed) / _channels;
+        int framesRead = _source.Read(_buffer.AsSpan(0, needed)) / _channels;
         for (int f = 0; f < framesRead; f++)
         {
             float l = 0f, r = 0f;
@@ -211,8 +211,8 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
                 l += s * _left[ch];
                 r += s * _right[ch];
             }
-            buffer[offset + 2 * f] = l;
-            buffer[offset + 2 * f + 1] = r;
+            buffer[2 * f] = l;
+            buffer[2 * f + 1] = r;
         }
         return framesRead * 2;
     }
@@ -239,7 +239,7 @@ internal sealed class AudioEngine : IAudioEngine
     public event Action<object>? TrackEnding;
     public event Action<Exception?>? OutputFailed;
 
-    public AudioEngine() : this(() => new WaveOutEvent { DesiredLatency = 120 })
+    public AudioEngine() : this(() => new WaveOut { BufferMilliseconds = 60 })
     {
     }
 

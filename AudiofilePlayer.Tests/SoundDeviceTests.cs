@@ -238,7 +238,7 @@ public sealed class AudioEngineOutputTests : IDisposable
         Assert.False(failed);
     }
 
-    /// <summary>Behaves like NAudio's WaveOutEvent, without a sound card.</summary>
+    /// <summary>Behaves like NAudio's WaveOut, without a sound card.</summary>
     private sealed class FakeOutput : IWavePlayer
     {
         public bool HasDevice { get; init; }
